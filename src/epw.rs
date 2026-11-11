@@ -141,7 +141,7 @@ fn split_epwdata(raw: &str) -> (Vec<String>, Vec<Complex64>) {
 }
 
 /// Cell geometry from `crystal.fmt`. One EPW `WRITE` per line; we read the first
-/// ten (through `ityp`), which is everything Phase A needs.
+/// ten (through `ityp`), which is all the reconstruction needs.
 pub struct Crystal {
     pub nat: usize,
     pub nmodes: usize,
@@ -175,7 +175,7 @@ impl Crystal {
 
         let nat = next()?[0] as usize;
         let nmodes = next()?[0] as usize;
-        let _nelec_nbndskip = next()?; // nelec, nbndskip — unused in Phase A
+        let _nelec_nbndskip = next()?; // nelec, nbndskip — not needed
         let at = triple3(&next()?);
         let bg = triple3(&next()?);
         let omega = next()?[0];

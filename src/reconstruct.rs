@@ -7,7 +7,7 @@
 //! Silicon's scalar mass).
 //!
 //! Reduced approximation (single band near Γ): both electron legs are rotated
-//! with `U(Γ)`, so the vertex is a function of q only — `plan-rmc-ab-initio.md`.
+//! with `U(Γ)`, so the vertex is a function of q only.
 
 use crate::epw::{Crystal, EpmatWp, EpwData, Wigner};
 use nalgebra::Vector3;
@@ -235,8 +235,9 @@ impl GammaModel {
 
     /// Exact short-range coupling `g(Γ→Γ+q)`: ket = Γ CBM, **bra = CBM at k+q**
     /// (`u_bra` from `interpolate_h(q)`). Resolves the electron-leg
-    /// k-dependence the reduced [`Self::g_cart`] drops — used to close the A2
-    /// round-trip against the coarse `.epb`. Cartesian basis, Ry.
+    /// k-dependence the reduced [`Self::g_cart`] drops — used to close the
+    /// round-trip against the coarse `.epb` (`tests/epb_lif.rs`). Cartesian
+    /// basis, Ry.
     pub fn g_cart_exact(&self, q: Vector3<f64>, u_bra: &[Cf]) -> Vec<Cf> {
         self.contract_bra(&self.g_open_at(q), u_bra)
     }
@@ -314,7 +315,7 @@ mod tests {
     fn g_branches_fourier_sums_and_projects() {
         // 1 branch, 2 R_p vectors, trivial polarization: exercises the per-q
         // phase, Fourier sum, branch projection and Ry→eV scale on known inputs.
-        // (The full gbar build needs real epmatwp, which A0 shipped as NaN.)
+        // (The full gbar build needs a real epmatwp; this test uses synthetic inputs.)
         // 1 band ⇒ u_cbm=[1], so gbar_open[rp][0][0] is the Cartesian coupling.
         let model = GammaModel {
             nmodes: 1,

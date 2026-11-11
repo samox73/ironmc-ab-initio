@@ -1,4 +1,4 @@
-//! Phase C (fepdmc-parity plan): checkpoint/resume. The RNG is
+//! Checkpoint/resume across job legs. The RNG is
 //! counter-addressable, so a run split into legs must be *bit-identical* to
 //! an uninterrupted run in its chain trajectories; the legs' merged report
 //! must reproduce the single run's estimates (batch partitioning differs, so

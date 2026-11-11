@@ -1,4 +1,4 @@
-//! The ab-initio update set (plan B1/B3): reuse the Fröhlich engine's five
+//! The ab-initio update set: reuse the Fröhlich engine's five
 //! vertex-agnostic moves unchanged and reimplement only the three that change an
 //! arc's momentum `q`, multiplying their acceptance by the material reweight
 //! `R(q)` (see [`crate::vertex`]). Frohlich is imported, never modified.

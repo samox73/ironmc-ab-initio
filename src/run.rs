@@ -1,5 +1,5 @@
-//! Phase B driver: run the reused Fröhlich engine with the material reweight
-//! installed, then report in physical units via the B4 bridge.
+//! Run the reused Fröhlich engine with the material reweight installed, then
+//! report in physical units via the unit bridge ([`crate::vertex::Material`]).
 //!
 //! Runs `cfg.run.chains` independent chains via [`Runner`] (merged statistics —
 //! important because the strong-coupling estimator is heavy-tailed, so several

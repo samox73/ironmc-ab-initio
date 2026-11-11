@@ -1,6 +1,6 @@
-# GPU (CubeCL/CUDA) targets from the gpu-abinitio plan.
+# GPU (CubeCL/CUDA) targets: microbenchmark, device runs, parity, scaling.
 #
-#   ironmc gpu vbench 20                        # A1 microbench on this node's GPU
+#   ironmc gpu vbench 20                        # vertex-dot microbench on this node's GPU
 #   ironmc gpu vbench 50 --variants coop        # winner-only, biggest grid
 #   ironmc slurm submit { ironmc gpu vbench 50 } --partition zen3_0512_a100x2 --devel --out-dir runs/gpu/vbench
 #
@@ -11,7 +11,7 @@
 use common.nu [ROOT CUDA_TARGET_DIR table-path config-names run-dirs]
 use cuda.nu
 
-# A1 vertex-dot microbenchmark (GO/NO-GO): prints the node's cpu-host rayon
+# Vertex-dot microbenchmark (GO/NO-GO): prints the node's cpu-host rayon
 # baseline plus per-variant device evals/s and table-stream GB/s, with the
 # 1e-6 correctness gate asserted first.
 export def vbench [
@@ -31,7 +31,7 @@ export def vbench [
         vbench --table $table --evals $evals --seed $seed --variants $variants)
 }
 
-# A4/A5 device run of a DiagConfig on this node's GPU; writes a RankDump
+# Device run of a DiagConfig on this node's GPU; writes a RankDump
 # for `rmc-ab-initio merge`. `config` may be a path or a name from
 # configs (e.g. lif-gpu-tau60).
 export def run [
@@ -118,7 +118,7 @@ export def merge [
     (^($CUDA_TARGET_DIR | path join release rmc-ab-initio) merge --out $out ...$dumps)
 }
 
-# A5 CUDA parity checkpoint: the engine parity suite on this node's GPU.
+# CUDA parity: the engine parity suite (tests/gpu_engine_parity.rs) on this node's GPU.
 export def parity [] {
     cuda load
     cd $ROOT

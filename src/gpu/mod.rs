@@ -1,6 +1,6 @@
-//! Feature-gated GPU code for the ab-initio engine (plan `gpu-abinitio`).
+//! Feature-gated CubeCL GPU code for the ab-initio engine.
 //!
-//! Phase A1: the vertex-dot microbenchmark (`vertex_bench`) — the GO/NO-GO
+//! `vertex_bench`: the vertex-dot microbenchmark — the GO/NO-GO
 //! bandwidth measurement on `g(k,q,ν)` evaluation, validated against
 //! `VertexTable::short_indices_capped`. Runtime selection mirrors
 //! `rmc_frohlich::gpu::run`: CUDA > HIP > CPU by feature precedence.

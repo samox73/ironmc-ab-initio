@@ -1,4 +1,4 @@
-# Vertex-table generation (Plan D5 CLI wrappers).
+# Vertex-table generation: CLI wrappers around the table-build subcommands.
 #
 # Sharded builds (large n within a 10-min devel leg). The n³ grid splits into S
 # balanced slabs, one per rank; each rank fills its slab, shards resume across

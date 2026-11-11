@@ -6,7 +6,7 @@ Guard configs: `lif-slotmap-tau480` (τ-convergence guard for the τ240 ladder; 
 
 `metadata-only.json` is not a run config: `max_steps: 0` (invalid as a sampling schedule) switches the run-* subcommands into metadata-only mode — write `run-metadata.json` for an existing run dir and exit, reading only the table head, never touching dumps. Every other field in it is a placeholder; that is harmless because run-metadata.json records only what no other run artifact stores (table grid/rank/filename and the engine) — the config and code provenance live in the checkpoint, the job dir's config copy, and the per-leg result JSONs. Use it to annotate runs that predate the binary writing metadata, e.g. `ironmc cpu run 40 --config metadata-only --out-dir runs/e0-fit/tau60/n40/results`.
 
-# Phase B run configs (LiF)
+# Run configs (LiF)
 
 Two validation stages. Run from the repo root, e.g.
 

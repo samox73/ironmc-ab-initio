@@ -1,4 +1,4 @@
-//! Phase A1: the vertex-dot microbenchmark (GO/NO-GO).
+//! The vertex-dot microbenchmark (GO/NO-GO for a GPU backend).
 //!
 //! Three `#[cube]` variants of the short-range vertex evaluation
 //! `g(k,q,ν) = RY_TO_EV · Σ_g cbm[k+q, band(g)]* · wtab[k,g] · vtab[(q,ν),g]`
@@ -13,7 +13,7 @@
 //! 3. `Coop` — one eval per 32-lane row of a cube, strided coalesced loads,
 //!    shared-memory reduce (plane ops are unsupported on the CubeCL CPU
 //!    runtime, and for a 16r-byte streaming eval the reduce cost is noise).
-//!    A1 winner on the P100: 31.9M evals/s (409 GB/s), 5.4× the host node.
+//!    Measured winner on the P100: 31.9M evals/s (409 GB/s), 5.4× the host node.
 //!
 //! Tables live on device in **planar re/im f32** only — the coop winner's
 //! layout, and it keeps the largest single buffer at `nk·nmodes·rank·4 B`
@@ -408,7 +408,7 @@ impl<R: Runtime> DeviceTables<R> {
     }
 
     /// The raw table handles `(w_re, w_im, v_re, v_im, cbm, bra_band)` for
-    /// the A4 engine kernel, which shares this upload.
+    /// the MC kernel ([`crate::gpu::kernel`]), which shares this upload.
     #[allow(clippy::type_complexity)]
     pub fn raw_handles(
         &self,

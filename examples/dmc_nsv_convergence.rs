@@ -1,4 +1,5 @@
-//! Probe B: all-orders DMC ground-state E0 vs total SVD rank.
+//! All-orders DMC ground-state E0 vs total SVD rank — the MC counterpart of
+//! the perturbative E⁽²⁾ sweep in `nsv_convergence.rs`.
 //!
 //! Decompose once at the per-pair cap, then globally truncate and build a table
 //! for each production budget. Plateau of E0(total rank) within MC error = the

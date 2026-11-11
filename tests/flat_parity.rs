@@ -1,4 +1,4 @@
-//! Phase A2 parity: the flat ab-initio engine against the slotmap
+//! Flat-engine parity: the flat ab-initio engine against the slotmap
 //! `rmc-diagmc` engine on imported random diagrams — per-update acceptance
 //! ratios agree to ≤ 1e-10 relative, weight caches agree from scratch, and
 //! the index arithmetic mirrors `VertexTable` exactly.

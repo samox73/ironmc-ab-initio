@@ -49,7 +49,8 @@ impl EphSvd {
     pub fn compress_global(epmat: &EpmatWp, tol: f64, total_rank: usize) -> Self {
         let svd = Self::compress(epmat, tol, MAX_RANK).truncate_global(total_rank);
         // Production visibility: element-wise error is a diagnostic, not a gate
-        // (plan-svd-rank-test.md B2), but every production compression logs it.
+        // (that is `tests/svd_rank_convergence_lif.rs`), but every production
+        // compression logs it.
         log::info!(
             "compress_global(total_rank={total_rank}): rank {} of per-pair max, \
              max relative reconstruction error {:.3e}",

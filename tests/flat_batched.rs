@@ -1,4 +1,4 @@
-//! Phase A3: batched-driver semantics — the golden determinism test
+//! Batched-driver semantics: the golden determinism test
 //! (offset-split runs merge bit-identically to one big run) and statistical
 //! agreement with the standard slotmap runner.
 

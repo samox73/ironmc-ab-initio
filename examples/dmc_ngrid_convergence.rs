@@ -2,10 +2,10 @@
 //! globally-truncated SVD (production budget), one table + DMC run per grid
 //! size.
 //!
-//! NOTE on rank semantics: since the Plan-B rework, `total_rank = 150` is a
-//! GLOBAL budget across all band pairs (`compress_global`), not the per-pair
-//! `rank_cap` the pre-2026-09-02 journal entries used — E0 at "rank 150" is
-//! not comparable across that change.
+//! NOTE on rank semantics: since the global-budget rework (2026-09-02),
+//! `total_rank = 150` is a GLOBAL budget across all band pairs
+//! (`compress_global`), not the per-pair `rank_cap` the earlier journal
+//! entries used — E0 at "rank 150" is not comparable across that change.
 
 use std::path::PathBuf;
 use std::sync::Arc;

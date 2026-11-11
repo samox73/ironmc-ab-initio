@@ -1,4 +1,4 @@
-//! A2 round-trip: the coarse `.epb` holds the **full** e-ph coupling (written
+//! Round-trip check: the coarse `.epb` holds the **full** e-ph coupling (written
 //! before EPW's long-range subtraction), so at every coarse q
 //!
 //! ```text

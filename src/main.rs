@@ -965,7 +965,7 @@ fn merge_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     Ok(())
 }
 
-/// Phase A4/A5 device run: `run-cpu` semantics on the selected GPU runtime,
+/// `run-gpu`: `run-cpu` semantics on the selected GPU runtime,
 /// same RankDump output (GPU ranks merge with the same `merge`).
 #[cfg(any(feature = "gpu-cpu", feature = "gpu-hip", feature = "gpu-cuda"))]
 fn run_gpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
@@ -1084,7 +1084,7 @@ fn run_gpu_command(_args: impl Iterator<Item = String>) -> BoxResult<()> {
     Err("run-gpu needs a GPU runtime; rebuild with --features gpu-cuda (or gpu-cpu)".into())
 }
 
-/// Phase A1 vertex-dot microbenchmark (plan `gpu-abinitio`).
+/// `vbench`: the vertex-dot microbenchmark ([`rmc_ab_initio::gpu::vertex_bench`]).
 #[cfg(any(feature = "gpu-cpu", feature = "gpu-hip", feature = "gpu-cuda"))]
 fn vbench_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     let mut options = options(args)?;

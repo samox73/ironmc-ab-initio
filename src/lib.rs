@@ -1,10 +1,9 @@
 //! Ab-initio DiagMC prototype (LiF).
 //!
-//! Phase A (`epb`/`epw`/`longrange`/`model`/`reconstruct`): EPW tensor readers +
-//! the reduced `|g(Γ,q,LO)|²` artifact. Phase B (`vertex`/`updates`/`config`/
-//! `run`): the DiagMC consumer — reuse the Fröhlich engine and swap its vertex by
-//! reweighting the acceptance. See `plan-rmc-ab-initio.md`. patt126's `IO.py` is a
-//! reference only.
+//! Two layers. Data preparation (`epb`/`epw`/`longrange`/`model`/`reconstruct`):
+//! EPW tensor readers + the reduced `|g(Γ,q,LO)|²` artifact. DiagMC consumer
+//! (`vertex`/`updates`/`config`/`run`): reuse the Fröhlich engine and swap its
+//! vertex by reweighting the acceptance. patt126's `IO.py` is a reference only.
 
 pub mod config;
 pub mod dump;

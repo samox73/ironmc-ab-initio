@@ -1,4 +1,4 @@
-//! Phase A2: fixed-capacity flat ab-initio diagram — the executable spec for
+//! Fixed-capacity flat ab-initio diagram — the executable spec for
 //! the GPU kernel.
 //!
 //! Unlike the Fröhlich flat engine (linked slots), the four `rmc-diagmc`

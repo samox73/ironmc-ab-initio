@@ -1,4 +1,4 @@
-# D7 grid-ladder runs, guards, and the 1/n → 0 extrapolation.
+# Grid-ladder runs, guards, and the 1/n → 0 extrapolation.
 #
 # Every command returns structured records — pipe them, don't parse them:
 #   ironmc ladder run 20

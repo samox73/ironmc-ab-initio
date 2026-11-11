@@ -10,7 +10,7 @@ export const CONFIGS = ($ROOT | path join configs)
 # mid-swap (observed 2026-09-25: CPU run steps exiting 0 in 1 s, silently).
 export const CUDA_TARGET_DIR = ($ROOT | path join target-cuda)
 
-# Canonical table artifact path (matches the D7 naming convention).
+# Canonical table artifact path (the name the ladder and run targets expect).
 export def table-path [grid: int, rank: int = 800, precision: string = "f32"] {
     $DATASET | path join $"table-n($grid)-r($rank)-($precision).rmcvtab"
 }

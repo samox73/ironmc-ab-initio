@@ -1,4 +1,4 @@
-//! A1 item 8: build the reduced artifact from the real LiF tensors and sanity-
+//! Build the reduced artifact from the real LiF tensors and sanity-
 //! check the physics — LO–TO splitting, Fröhlich 1/q² growth toward Γ, and a
 //! serde round-trip. Cross-checks ω_LO(Γ) (closed form) against the epb `dynq`
 //! (full DFPT dynamical matrix) when the coarse file is present.
@@ -114,7 +114,7 @@ fn reduced_model_physics_and_serde() {
     //      dyn_long_cart) against the coarse DFPT dynq, at the SAME q. Wannier
     //      interpolation is exact on the coarse grid and dyn_long_cart is the
     //      exact term EPW subtracted, so all six frequencies must match. This is
-    //      the phonon analog of the A2 e-ph round-trip. ----
+    //      the phonon analog of the e-ph round-trip in `epb_lif.rs`. ----
     let epb_path = lif("out/LiF.epb1");
     if !epb_path.exists() {
         return;

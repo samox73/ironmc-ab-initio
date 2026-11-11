@@ -21,7 +21,7 @@ fn lif(rel: &str) -> PathBuf {
 }
 
 #[test]
-#[ignore = "512-point fmt-only A0 diagnostic"]
+#[ignore = "diagnostic: 8³ long-range-only E⁽²⁾ from the .fmt files, no epmatwp"]
 fn long_range_second_order_baseline() {
     let epw = EpwData::read(lif("epwdata.fmt")).unwrap();
     let crystal = Crystal::read(lif("crystal.fmt")).unwrap();
@@ -117,7 +117,7 @@ fn polar_lo_vertex_has_the_frohlich_magnitude() {
 }
 
 #[test]
-#[ignore = "full LiF SVD and 8³ A0 checkpoint"]
+#[ignore = "heavy: full LiF SVD + 8³ table, E⁽²⁾ sanity check"]
 fn full_second_order_energy_is_physical() {
     let path = lif("out/LiF.epmatwp");
     if !path.exists() {

@@ -1,4 +1,4 @@
-//! Phase B5: the ab-initio run config — a Fröhlich [`RunConfig`] (engine knobs;
+//! The ab-initio run config: a Fröhlich [`RunConfig`] (engine knobs;
 //! its `alpha` is the importance-sampling *envelope* coupling, a calibration
 //! knob) plus the material constants and the vertex choice.
 
@@ -56,7 +56,7 @@ impl Default for AbInitioConfig {
 }
 
 impl AbInitioConfig {
-    /// The acceptance reweight `R(q)` for this run's vertex (plan B1/B3).
+    /// The acceptance reweight `R(q)` for this run's vertex (see [`crate::vertex`]).
     pub fn build_reweight(&self) -> BoxResult<Reweight> {
         Ok(match &self.vertex {
             VertexSpec::Frohlich { alpha } => Reweight::constant(alpha / self.run.alpha),

@@ -1,6 +1,6 @@
-//! Phase A4: the CubeCL MC kernel — one ab-initio chain per cube.
+//! The CubeCL MC kernel — one ab-initio chain per cube.
 //!
-//! Architecture (dictated by the A1 result: only warp-cooperative strip loads
+//! Architecture (dictated by `vertex_bench`: only warp-cooperative strip loads
 //! coalesce): **one chain per cube of `CUBE_DIM_X` lanes**. Every lane executes
 //! the chain's update logic redundantly — Philox is counter-based, so all
 //! lanes compute identical draws with no communication, and control flow is

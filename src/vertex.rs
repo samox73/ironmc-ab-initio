@@ -1,10 +1,10 @@
-//! Phase B1/B3/B4: the material vertex as an acceptance **reweight** on top of
+//! The material vertex as an acceptance **reweight** on top of
 //! the reused Fröhlich engine, plus the unit bridge to Fröhlich units.
 //!
 //! The Fröhlich engine samples the stationary distribution with the analytic
 //! vertex `|g_F(q)|² ∝ α/q²`. Multiplying every arc-`q`-changing move's
 //! acceptance by `R(q) = |g_target(q)|²/|g_F(q)|²` swaps the stationary vertex to
-//! `|g_target|²` while reusing the same proposal (plan B3). For a **radial**
+//! `|g_target|²` while reusing the same proposal. For a **radial**
 //! reweight only Add / Remove / ChangeQModulus need it — ChangeQDirection and
 //! ChangeTopology preserve the arc-`|q|` multiset. See [`crate::updates`].
 //!
@@ -14,8 +14,8 @@
 //!   `R ≡ 1` and the run is bit-for-bit the Fröhlich engine.
 //! - [`radial_from_model`] — the real LiF tensor `|g_ab(|q|)|²` (spherically
 //!   averaged), normalized at small `q` to the material Fröhlich coupling
-//!   [`frohlich_alpha`]. Its physical validation is the stage-2 run (a USER
-//!   CHECKPOINT — see `plan-rmc-ab-initio.md`).
+//!   [`frohlich_alpha`]. Its physical validation is the stage-2 run
+//!   (`configs/README.md`, "Stage 2 — real LiF tensor").
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -30,7 +30,7 @@ const E2_OVER_4PI_EPS0: f64 = 14.399645;
 /// Bohr radius in Å (crystal `alat` is stored in bohr).
 const BOHR_TO_ANG: f64 = 0.529177210903;
 
-/// Material constants for the Fröhlich unit bridge (plan B4). `mass_eff` is
+/// Material constants for the Fröhlich unit bridge. `mass_eff` is
 /// `m*/m_e`; `eps_zero`/`eps_inf` the static/high-frequency dielectric constants.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct Material {
@@ -49,7 +49,7 @@ impl Material {
         (HBAR2_OVER_ME / 2.0 / (self.mass_eff * hw_ev)).sqrt()
     }
 
-    /// Fröhlich coupling `α` from `(ε∞, ε0, ω_LO, m*)` (plan B4). Textbook
+    /// Fröhlich coupling `α` from `(ε∞, ε0, ω_LO, m*)`. Textbook
     /// `α = (1/ε∞ − 1/ε0)·(e²/4πε₀)·√(m*/(2ħω_LO))/ħ`.
     pub fn frohlich_alpha(&self) -> f64 {
         let ionicity = 1.0 / self.eps_inf - 1.0 / self.eps_zero;

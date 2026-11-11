@@ -1,4 +1,4 @@
-//! Phase A4 driver: resident chain state on device, segmented kernel
+//! Host driver for the kernel: resident chain state on device, segmented kernel
 //! launches, host-side measurement replay — `flat::batched::run_batched`
 //! semantics exactly (same Philox streams, warmup discard, per-cycle
 //! `(τ, order, phase, E_loc)` records into the standard measurement pipeline).

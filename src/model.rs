@@ -1,5 +1,5 @@
-//! The reduced DiagMC artifact (A1 item 8): the material-specific vertex
-//! `|g(Γ,q,LO)|²` on a q-grid plus the constants Phase B needs, in one
+//! The reduced DiagMC artifact: the material-specific vertex
+//! `|g(Γ,q,LO)|²` on a q-grid plus the constants the sampler needs, in one
 //! serde-cached struct so a run needn't re-read the 146 MB `epmatwp`.
 //!
 //! The vertex is the **full** coupling — short-range from [`crate::reconstruct`]
@@ -9,7 +9,7 @@
 //! `ω_LO(Γ)` with the LO–TO splitting restored (the Wannier-interpolated
 //! dynamical matrix has it subtracted, so we add it back in closed form). The
 //! electron leg uses the reduced Γ-vertex (both legs `U(Γ)`, q-only) — the object
-//! the sampler consumes; see the A2 note in `plan-rmc-ab-initio.md`.
+//! the sampler consumes; validated by the `.epb` round-trip in `tests/epb_lif.rs`.
 
 use crate::epw::{Crystal, EpwData, Wigner};
 use crate::longrange::g_long_cart;
@@ -40,7 +40,7 @@ pub struct ReducedModel {
     pub eps_inf: f64,
     /// CBM energy at Γ (eV).
     pub cbm_ev: f64,
-    /// Cell volume (bohr³) and lattice parameter (bohr) — for the B4 unit bridge.
+    /// Cell volume (bohr³) and lattice parameter (bohr) — for the unit bridge in [`crate::vertex`].
     pub omega_cell: f64,
     pub alat: f64,
 }
@@ -138,8 +138,8 @@ fn optical_g2_ev2(g_cart: &[Complex64], ph: &Phonons, cry: &Crystal, omega_lo_ry
 
 /// Highest (LO) physical phonon frequency at fractional q, in Ry — from
 /// [`interpolate_d_polar`] (short-range D + the polar dipole-dipole term), which
-/// restores the LO–TO splitting at finite q. Phase B can call this per-q for the
-/// dispersive-ω_LO swap.
+/// restores the LO–TO splitting at finite q. Available per-q for a future
+/// dispersive-ω_LO model (the Einstein prototype holds ω_LO at Γ).
 pub fn omega_lo_ry(epw: &EpwData, cry: &Crystal, wig: &Wigner, q: Vector3<f64>) -> f64 {
     interpolate_d_polar(epw, cry, wig, q)
         .omega_thz

@@ -1,9 +1,10 @@
-//! Phase A4/A5 parity: the CubeCL MC kernel against the flat batched driver
+//! Engine parity: the CubeCL MC kernel against the flat batched driver
 //! on whatever runtime the feature set selects — the CPU runtime locally,
-//! real CUDA hardware when built with `--features gpu-cuda` (the A5 parity
-//! checkpoint). Exact per-update accept counts, final chain states, caches,
-//! and reports; `lanes = 1` reproduces the flat reduction order, the wider
-//! lane count exercises the cooperative strided dot + shared reduce.
+//! real CUDA hardware when built with `--features gpu-cuda` (the cluster's
+//! `ironmc gpu parity` target). Exact per-update accept counts, final chain
+//! states, caches, and reports; `lanes = 1` reproduces the flat reduction
+//! order, the wider lane count exercises the cooperative strided dot + shared
+//! reduce.
 
 #![cfg(any(feature = "gpu-cpu", feature = "gpu-cuda", feature = "gpu-hip"))]
 

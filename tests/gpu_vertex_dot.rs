@@ -1,4 +1,4 @@
-//! Phase A1 correctness: all three vertex-dot kernel variants match
+//! Vertex-dot kernel correctness: all three variants match
 //! `VertexTable::short_indices_capped` elementwise at 1e-6 relative on the
 //! CubeCL CPU runtime, on a synthetic table with ragged band boundaries.
 
