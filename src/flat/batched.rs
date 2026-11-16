@@ -68,13 +68,7 @@ pub fn run_batched(
     run_batched_opts(
         model,
         cfg,
-        BatchedRunOpts {
-            chain_offset,
-            max_order_gpu,
-            deadline,
-            resume: None,
-            leg_cycles: None,
-        },
+        BatchedRunOpts { chain_offset, max_order_gpu, deadline, resume: None, leg_cycles: None },
     )
 }
 
@@ -89,13 +83,7 @@ pub fn run_batched_with_deadline(
     run_batched_opts(
         model,
         cfg,
-        BatchedRunOpts {
-            chain_offset,
-            max_order_gpu,
-            deadline,
-            resume: None,
-            leg_cycles: None,
-        },
+        BatchedRunOpts { chain_offset, max_order_gpu, deadline, resume: None, leg_cycles: None },
     )
 }
 
@@ -137,13 +125,7 @@ pub fn run_batched_opts(
     cfg: &DiagConfig,
     opts: BatchedRunOpts,
 ) -> Result<BatchedRunOutput> {
-    let BatchedRunOpts {
-        chain_offset,
-        max_order_gpu,
-        deadline,
-        resume,
-        leg_cycles,
-    } = opts;
+    let BatchedRunOpts { chain_offset, max_order_gpu, deadline, resume, leg_cycles } = opts;
     if cfg.chains == 0 {
         return Err(RmcError::InvalidArgument(
             "batched runs must pin `chains` explicitly (auto-sizing would break \
@@ -259,9 +241,10 @@ pub fn run_batched_opts(
     let mut cycles_done = cycle_start0;
     while cycles_done < leg_end {
         if let Some(deadline) = deadline
-            && std::time::Instant::now() >= deadline {
-                break;
-            }
+            && std::time::Instant::now() >= deadline
+        {
+            break;
+        }
         let chunk_lo = cycles_done;
         let chunk_hi = leg_end.min(chunk_lo + CYCLES_PER_CHUNK);
         let chunk_stats: Vec<Vec<(u64, u64, u64)>> = chains

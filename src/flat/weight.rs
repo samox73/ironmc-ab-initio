@@ -14,9 +14,7 @@ use rmc_diagmc::weight::LocalRatio;
 #[inline]
 fn arc_factor(model: &AbInitioModel, k_emit: u32, k_absorb: u32, q: u32, nu: u32) -> Complex64 {
     model.vertex_index(k_emit as usize, q as usize, nu as usize)
-        * model
-            .vertex_index(k_absorb as usize, q as usize, nu as usize)
-            .conj()
+        * model.vertex_index(k_absorb as usize, q as usize, nu as usize).conj()
 }
 
 pub fn insert_arc_ratio(
@@ -33,27 +31,16 @@ pub fn insert_arc_ratio(
         segment_change(d, model, tau1, tau2, |p| wrap_sub(n, p, q)) + changed_arcs.log_modulus;
     let first = d.segment_at(tau1);
     let last = d.segment_at(tau2);
-    let factor = arc_factor(
-        model,
-        wrap_sub(n, d.p_out[first], q),
-        wrap_sub(n, d.p_out[last], q),
-        q,
-        branch,
-    );
+    let factor =
+        arc_factor(model, wrap_sub(n, d.p_out[first], q), wrap_sub(n, d.p_out[last], q), q, branch);
     let modulus = factor.norm();
     if modulus == 0.0 || !modulus.is_finite() {
-        return LocalRatio {
-            log_modulus: f64::NEG_INFINITY,
-            phase: Complex64::new(1.0, 0.0),
-        };
+        return LocalRatio { log_modulus: f64::NEG_INFINITY, phase: Complex64::new(1.0, 0.0) };
     }
     log_modulus += modulus.ln()
         - model.ln_nq()
         - model.phonon_ev_index(q as usize, branch as usize) * (tau2 - tau1);
-    LocalRatio {
-        log_modulus,
-        phase: changed_arcs.phase * factor / modulus,
-    }
+    LocalRatio { log_modulus, phase: changed_arcs.phase * factor / modulus }
 }
 
 pub fn remove_arc_ratio(
@@ -69,29 +56,16 @@ pub fn remove_arc_ratio(
     let factor = arc_factor(model, d.p_out[left], d.incoming_momentum(right), q, branch);
     let modulus = factor.norm();
     if modulus == 0.0 || !modulus.is_finite() {
-        return LocalRatio {
-            log_modulus: f64::INFINITY,
-            phase: Complex64::new(1.0, 0.0),
-        };
+        return LocalRatio { log_modulus: f64::INFINITY, phase: Complex64::new(1.0, 0.0) };
     }
-    let changed_arcs = changed_arc_factors(
-        d,
-        model,
-        d.tau[left],
-        d.tau[right],
-        neg(n, q),
-        Some((left, right)),
-    );
-    let mut log_modulus = segment_change(d, model, d.tau[left], d.tau[right], |p| {
-        super::wrap_add(n, p, q)
-    });
+    let changed_arcs =
+        changed_arc_factors(d, model, d.tau[left], d.tau[right], neg(n, q), Some((left, right)));
+    let mut log_modulus =
+        segment_change(d, model, d.tau[left], d.tau[right], |p| super::wrap_add(n, p, q));
     log_modulus += changed_arcs.log_modulus - modulus.ln()
         + model.ln_nq()
         + model.phonon_ev_index(q as usize, branch as usize) * (d.tau[right] - d.tau[left]);
-    LocalRatio {
-        log_modulus,
-        phase: changed_arcs.phase * (factor / modulus).conj(),
-    }
+    LocalRatio { log_modulus, phase: changed_arcs.phase * (factor / modulus).conj() }
 }
 
 pub fn shift_vertex_tau_ratio(
@@ -106,10 +80,7 @@ pub fn shift_vertex_tau_ratio(
     let after = model.electron_ev_index(d.p_out[key] as usize);
     let omega = model.phonon_ev_index(d.q[key] as usize, d.branch[key] as usize);
     let phonon = omega * if (d.link[key] as usize) > key { delta } else { -delta };
-    LocalRatio {
-        log_modulus: (after - before) * delta + phonon,
-        phase: Complex64::new(1.0, 0.0),
-    }
+    LocalRatio { log_modulus: (after - before) * delta + phonon, phase: Complex64::new(1.0, 0.0) }
 }
 
 pub fn shift_tail_ratio(d: &FlatDiagram, model: &AbInitioModel, new_tau: f64) -> LocalRatio {
@@ -152,10 +123,7 @@ fn changed_arc_factors(
     skip: Option<(usize, usize)>,
 ) -> LocalRatio {
     let n = d.grid_n;
-    let mut ratio = LocalRatio {
-        log_modulus: 0.0,
-        phase: Complex64::new(1.0, 0.0),
-    };
+    let mut ratio = LocalRatio { log_modulus: 0.0, phase: Complex64::new(1.0, 0.0) };
     let start = d.tau[..d.len].partition_point(|&t| t < tau1);
     let end = d.tau[..d.len].partition_point(|&t| t <= tau2).min(d.tail());
     for key in start..end {

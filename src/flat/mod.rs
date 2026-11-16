@@ -134,10 +134,7 @@ impl FlatDiagram {
 
     /// Last vertex with τ_v ≤ τ, clamped to tail−1 (mirrors `weight::segment_at`).
     pub fn segment_at(&self, tau: f64) -> usize {
-        self.tau[..self.len]
-            .partition_point(|&t| t <= tau)
-            .saturating_sub(1)
-            .min(self.tail() - 1)
+        self.tau[..self.len].partition_point(|&t| t <= tau).saturating_sub(1).min(self.tail() - 1)
     }
 
     /// Phonon arcs as `(left, right)` positional keys.

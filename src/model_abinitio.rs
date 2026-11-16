@@ -23,10 +23,7 @@ impl AbInitioModel {
     }
 
     pub fn with_rank(table: Arc<VertexTable>, rank_cap: usize) -> Self {
-        assert!(
-            table.grid_n > 1,
-            "the phonon grid must contain non-Γ points"
-        );
+        assert!(table.grid_n > 1, "the phonon grid must contain non-Γ points");
         let mut q_weight = vec![0.0; table.len()];
         for (index, weight) in q_weight.iter_mut().enumerate().skip(1) {
             let start = index * table.nmodes;
@@ -45,13 +42,7 @@ impl AbInitioModel {
                 sum
             })
             .collect();
-        Self {
-            table,
-            rank_cap,
-            q_weight,
-            q_cdf,
-            q_weight_sum,
-        }
+        Self { table, rank_cap, q_weight, q_cdf, q_weight_sum }
     }
 
     /// The proposal CDF search on a raw target in `[0, q_weight_sum)` — the
@@ -59,9 +50,7 @@ impl AbInitioModel {
     /// bit-identically: first index with `q_cdf[q] > target`, clamped.
     #[inline]
     pub fn q_from_target(&self, target: f64) -> usize {
-        self.q_cdf
-            .partition_point(|&x| x <= target)
-            .min(self.table.len() - 1)
+        self.q_cdf.partition_point(|&x| x <= target).min(self.table.len() - 1)
     }
 
     /// Index-level phonon proposal from two uniforms (one for the CDF target,
@@ -116,18 +105,13 @@ impl Model for AbInitioModel {
     }
 
     fn electron_energy(&self, k: Vector3<f64>) -> f64 {
-        self.table.electron_ev[self
-            .table
-            .index_of(k)
-            .expect("electron momentum is not on the ab-initio grid")]
+        self.table.electron_ev
+            [self.table.index_of(k).expect("electron momentum is not on the ab-initio grid")]
     }
 
     fn phonon_energy(&self, q: Vector3<f64>, nu: usize) -> f64 {
         assert!(nu < self.table.nmodes, "phonon branch is out of range");
-        let q = self
-            .table
-            .index_of(q)
-            .expect("phonon momentum is not on the ab-initio grid");
+        let q = self.table.index_of(q).expect("phonon momentum is not on the ab-initio grid");
         self.table.phonon_ev[q * self.table.nmodes + nu]
     }
 

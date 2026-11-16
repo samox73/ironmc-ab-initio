@@ -58,10 +58,7 @@ pub struct AddPhonon {
 
 impl AddPhonon {
     pub fn with_reweight(reweight: Reweight) -> Self {
-        Self {
-            reweight,
-            ..Self::default()
-        }
+        Self { reweight, ..Self::default() }
     }
 
     pub fn attempt<R: Rng + ?Sized>(&mut self, d: &Diagram, rng: &mut R) -> f64 {
@@ -150,10 +147,7 @@ pub struct RemovePhonon {
 
 impl RemovePhonon {
     pub fn with_reweight(reweight: Reweight) -> Self {
-        Self {
-            reweight,
-            ..Self::default()
-        }
+        Self { reweight, ..Self::default() }
     }
 
     pub fn attempt<R: Rng + ?Sized>(&mut self, d: &Diagram, rng: &mut R) -> f64 {
@@ -241,10 +235,7 @@ pub struct ChangeQModulus {
 
 impl ChangeQModulus {
     pub fn with_reweight(reweight: Reweight) -> Self {
-        Self {
-            reweight,
-            ..Self::default()
-        }
+        Self { reweight, ..Self::default() }
     }
 
     pub fn attempt<R: Rng + ?Sized>(&mut self, d: &Diagram, rng: &mut R) -> f64 {
@@ -257,9 +248,7 @@ impl ChangeQModulus {
         if q_norm == 0.0 {
             return 0.0;
         }
-        let q0 = d
-            .get_p_mean_range(left, right, q_vec)
-            .dot(&(q_vec / q_norm));
+        let q0 = d.get_p_mean_range(left, right, q_vec).dot(&(q_vec / q_norm));
         let sigma = physics::change_q_modulus_sigma(d.v(right).tau - d.v(left).tau);
         if !sigma.is_finite() || sigma < 0.0 {
             return 0.0;
@@ -301,10 +290,7 @@ dispatch_update! {
 pub fn update_set(reweight: Reweight) -> Result<WeightedUpdateSet<AbInitioUpdate>> {
     WeightedUpdateSet::new(vec![
         WeightedUpdate::new(AbInitioUpdate::ChangeTau(ChangeTau::default()), 1.0),
-        WeightedUpdate::new(
-            AbInitioUpdate::ChangeInternalTau(ChangeInternalTau::default()),
-            1.0,
-        ),
+        WeightedUpdate::new(AbInitioUpdate::ChangeInternalTau(ChangeInternalTau::default()), 1.0),
         WeightedUpdate::new(
             AbInitioUpdate::AddPhonon(AddPhonon::with_reweight(reweight.clone())),
             1.0,
@@ -313,21 +299,12 @@ pub fn update_set(reweight: Reweight) -> Result<WeightedUpdateSet<AbInitioUpdate
             AbInitioUpdate::RemovePhonon(RemovePhonon::with_reweight(reweight.clone())),
             1.0,
         ),
-        WeightedUpdate::new(
-            AbInitioUpdate::RescaleDiagram(RescaleDiagram::default()),
-            1.0,
-        ),
+        WeightedUpdate::new(AbInitioUpdate::RescaleDiagram(RescaleDiagram::default()), 1.0),
         WeightedUpdate::new(
             AbInitioUpdate::ChangeQModulus(ChangeQModulus::with_reweight(reweight.clone())),
             1.0,
         ),
-        WeightedUpdate::new(
-            AbInitioUpdate::ChangeQDirection(ChangeQDirection::default()),
-            1.0,
-        ),
-        WeightedUpdate::new(
-            AbInitioUpdate::ChangeTopology(ChangeTopology::default()),
-            1.0,
-        ),
+        WeightedUpdate::new(AbInitioUpdate::ChangeQDirection(ChangeQDirection::default()), 1.0),
+        WeightedUpdate::new(AbInitioUpdate::ChangeTopology(ChangeTopology::default()), 1.0),
     ])
 }

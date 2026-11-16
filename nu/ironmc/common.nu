@@ -59,6 +59,18 @@ export def run-dirs [] {
         | sort
 }
 
+# Resolve a run dir (relative dirs live in the data root) and glob its rank
+# dumps, for the commands that consume a whole run (merge, export-h5).
+export def run-dumps [dir: string] {
+    let data_root = ($env.IRONMC_DATA_ROOT? | default ($ROOT | path expand))
+    let dir = if ($dir | str starts-with "/") { $dir } else { $data_root | path join $dir }
+    let dumps = (glob ($dir | path join "batches-rank*.bin"))
+    if ($dumps | is-empty) {
+        error make {msg: $"no batches-rank*.bin in ($dir)"}
+    }
+    {dir: $dir, dumps: $dumps}
+}
+
 # Config names from the rmc-ab-initio configs dir, for `--config: string@config-names`.
 export def config-names [] {
     ls $CONFIGS | get name | path basename

@@ -17,9 +17,7 @@ use rmc_ab_initio::reconstruct::{RY_TO_EV, RY_TO_THZ, interpolate_d_polar, inter
 use std::path::PathBuf;
 
 fn lif(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("datasets/LiF")
-        .join(rel)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("datasets/LiF").join(rel)
 }
 
 fn main() {
@@ -30,10 +28,7 @@ fn main() {
     let cbm = |k: Vector3<f64>| interpolate_h(&epw, &wigner, k).0[0];
     let e_gamma = cbm(Vector3::zeros());
 
-    let legs = [
-        ("x", Vector3::new(1.0, 0.0, 1.0)),
-        ("l", Vector3::new(1.0, 1.0, 1.0)),
-    ];
+    let legs = [("x", Vector3::new(1.0, 0.0, 1.0)), ("l", Vector3::new(1.0, 1.0, 1.0))];
     let mut rows = Vec::new();
     for (leg, dir) in legs {
         // Curvature at Γ: ε(s) = ε(Γ) + c·s² + O(s⁴); two tiny s give c without the quartic.
@@ -41,9 +36,7 @@ fn main() {
         let (d1, d2) = (cbm(dir * s1) - e_gamma, cbm(dir * s2) - e_gamma);
         let c2 =
             (d1 * s2.powi(4) - d2 * s1.powi(4)) / (s1 * s1 * s2.powi(4) - s2 * s2 * s1.powi(4));
-        rows.push(format!(
-            r#"{{"leg":"{leg}","kind":"curvature","c2_per_s2":{c2:.10e}}}"#
-        ));
+        rows.push(format!(r#"{{"leg":"{leg}","kind":"curvature","c2_per_s2":{c2:.10e}}}"#));
         for n in [20usize, 40, 80, 120] {
             for j in 1..=n / 4 {
                 let s = j as f64 / n as f64;

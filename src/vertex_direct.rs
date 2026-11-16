@@ -26,12 +26,7 @@ impl<'a> DirectVertex<'a> {
             (epmat.nbnd, epmat.nrr_k, epmat.nmodes, epmat.nrr_g),
             (epw.nbnd, epw.nrr_k, epw.nmodes, epw.nrr_g)
         );
-        Self {
-            epw,
-            crystal,
-            wigner,
-            epmat,
-        }
+        Self { epw, crystal, wigner, epmat }
     }
 
     /// Short-range Cartesian coupling in Ry, before the phonon-mode rotation.

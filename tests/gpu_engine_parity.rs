@@ -44,11 +44,7 @@ fn assert_close(a: f64, b: f64, tol: f64, what: &str) {
         return;
     }
     let scale = a.abs().max(b.abs()).max(1.0);
-    assert!(
-        (a - b).abs() <= tol * scale,
-        "{what}: {a} vs {b} (rel {})",
-        (a - b).abs() / scale
-    );
+    assert!((a - b).abs() <= tol * scale, "{what}: {a} vs {b} (rel {})", (a - b).abs() / scale);
 }
 
 fn compare(cpu: &BatchedRunOutput, gpu: &BatchedRunOutput, tol: f64, label: &str) {
@@ -68,36 +64,15 @@ fn compare(cpu: &BatchedRunOutput, gpu: &BatchedRunOutput, tol: f64, label: &str
         assert_eq!(c.len, g.len, "{label}: chain {i} len");
         assert_eq!(c.order, g.order, "{label}: chain {i} order");
         for key in 0..c.len {
-            assert_eq!(
-                c.p_out[key], g.p_out[key],
-                "{label}: chain {i} p_out[{key}]"
-            );
+            assert_eq!(c.p_out[key], g.p_out[key], "{label}: chain {i} p_out[{key}]");
             assert_eq!(c.q[key], g.q[key], "{label}: chain {i} q[{key}]");
-            assert_eq!(
-                c.branch[key], g.branch[key],
-                "{label}: chain {i} branch[{key}]"
-            );
+            assert_eq!(c.branch[key], g.branch[key], "{label}: chain {i} branch[{key}]");
             assert_eq!(c.link[key], g.link[key], "{label}: chain {i} link[{key}]");
-            assert_close(
-                c.tau[key],
-                g.tau[key],
-                tol,
-                &format!("{label}: chain {i} tau[{key}]"),
-            );
+            assert_close(c.tau[key], g.tau[key], tol, &format!("{label}: chain {i} tau[{key}]"));
         }
         assert!(g.check_consistency(), "{label}: chain {i} inconsistent");
-        assert_close(
-            c.log_modulus,
-            g.log_modulus,
-            tol,
-            &format!("{label}: chain {i} log_modulus"),
-        );
-        assert_close(
-            c.phase.re,
-            g.phase.re,
-            tol,
-            &format!("{label}: chain {i} phase.re"),
-        );
+        assert_close(c.log_modulus, g.log_modulus, tol, &format!("{label}: chain {i} log_modulus"));
+        assert_close(c.phase.re, g.phase.re, tol, &format!("{label}: chain {i} phase.re"));
     }
     // Report scalars.
     let cpu_report = cpu.report.as_ref().unwrap();
@@ -114,12 +89,7 @@ fn compare(cpu: &BatchedRunOutput, gpu: &BatchedRunOutput, tol: f64, label: &str
         tol,
         &format!("{label}: mean_order"),
     );
-    assert_close(
-        cpu_report.sign.mean,
-        gpu_report.sign.mean,
-        tol,
-        &format!("{label}: sign"),
-    );
+    assert_close(cpu_report.sign.mean, gpu_report.sign.mean, tol, &format!("{label}: sign"));
     assert_eq!(cpu_report.steps_done, gpu_report.steps_done);
 }
 
@@ -142,23 +112,14 @@ fn kernel_matches_flat_driver_on_cpu_runtime() {
                 client,
                 &model,
                 &cfg,
-                DeviceRunOpts {
-                    max_order_gpu: MAX_ORDER_GPU,
-                    lanes,
-                    ..Default::default()
-                },
+                DeviceRunOpts { max_order_gpu: MAX_ORDER_GPU, lanes, ..Default::default() },
             )
             .unwrap();
             // The CPU runtime's math lowering (exp/log1p) differs from
             // glibc by ~1e-12 relative on single draws; the plan's acceptance
             // bar is 1e-6, accept counts are exact.
             let tol = 1.0e-9;
-            compare(
-                &cpu,
-                &gpu,
-                tol,
-                &format!("fixed_tau {fixed_tau} lanes {lanes}"),
-            );
+            compare(&cpu, &gpu, tol, &format!("fixed_tau {fixed_tau} lanes {lanes}"));
         }
     }
 }
@@ -173,23 +134,10 @@ fn device_chain_offset_matches_full_run() {
     let mut full_cfg = cfg.clone();
     full_cfg.chains = 8;
     let client = <SelectedRuntime as cubecl::prelude::Runtime>::client(&Default::default());
-    let opts = || DeviceRunOpts {
-        max_order_gpu: MAX_ORDER_GPU,
-        lanes: 1,
-        ..Default::default()
-    };
+    let opts = || DeviceRunOpts { max_order_gpu: MAX_ORDER_GPU, lanes: 1, ..Default::default() };
     let full = run_device(client.clone(), &model, &full_cfg, opts()).unwrap();
     let lo = run_device(client.clone(), &model, &cfg, opts()).unwrap();
-    let hi = run_device(
-        client,
-        &model,
-        &cfg,
-        DeviceRunOpts {
-            chain_offset: 4,
-            ..opts()
-        },
-    )
-    .unwrap();
+    let hi = run_device(client, &model, &cfg, DeviceRunOpts { chain_offset: 4, ..opts() }).unwrap();
     let split: Vec<_> = lo.chains.iter().chain(&hi.chains).collect();
     for (a, b) in full.chains.iter().zip(split) {
         assert_eq!(a, b);
@@ -217,10 +165,7 @@ fn device_deadline_truncates_between_segments() {
     };
     let out = run_device(client.clone(), &model, &cfg, opts(deadline)).unwrap();
     assert!(out.steps_done > 0, "nothing measured before the deadline");
-    assert!(
-        out.steps_done < cfg.max_steps * cfg.chains,
-        "run was not truncated"
-    );
+    assert!(out.steps_done < cfg.max_steps * cfg.chains, "run was not truncated");
     assert_eq!(out.report.as_ref().unwrap().steps_done, out.steps_done);
 
     // An expired deadline means a warmup-only leg: no report, but the chain

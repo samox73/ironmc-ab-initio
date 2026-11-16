@@ -131,15 +131,7 @@ fn philox_word(
     step_hi: u32,
     word: u32,
 ) -> u32 {
-    philox_block_word(
-        seed_lo,
-        seed_hi,
-        id_lo,
-        id_hi,
-        step_lo,
-        step_hi ^ (word / 4),
-        word % 4,
-    )
+    philox_block_word(seed_lo, seed_hi, id_lo, id_hi, step_lo, step_hi ^ (word / 4), word % 4)
 }
 
 /// `rand`'s `gen::<f64>()`: words `word`, `word + 1` low-first, `(v >> 11)·2⁻⁵³`.

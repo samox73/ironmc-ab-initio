@@ -60,10 +60,7 @@ fn offset_split_runs_merge_bit_identically() {
     let full_cfg = test_config(4);
     let full = run_batched(&model, &full_cfg, 0, 24).unwrap();
     let full_report = full.report.as_ref().unwrap();
-    assert!(
-        full_report.mean_order.mean > 0.05,
-        "walk never left order 0"
-    );
+    assert!(full_report.mean_order.mean > 0.05, "walk never left order 0");
 
     let half_cfg = test_config(2);
     let rank0 = run_batched(&model, &half_cfg, 0, 24).unwrap();
@@ -71,24 +68,15 @@ fn offset_split_runs_merge_bit_identically() {
 
     // Half-run configs differ from the full config only in `chains`; merging
     // needs identical configs across ranks, which these are.
-    let dumps = vec![
-        dump(&model, &half_cfg, 0, &rank0),
-        dump(&model, &half_cfg, 1, &rank1),
-    ];
+    let dumps = vec![dump(&model, &half_cfg, 0, &rank0), dump(&model, &half_cfg, 1, &rank1)];
     let merged = merge_dumps(dumps).unwrap();
     // Debug-string equality: bit-identical floats (shortest-roundtrip) while
     // treating the NaN placeholders in empty green_energy bins as equal.
     assert_eq!(format!("{merged:?}"), format!("{full_report:?}"));
 
     // Input order must not matter (merge sorts by rank).
-    let dumps = vec![
-        dump(&model, &half_cfg, 1, &rank1),
-        dump(&model, &half_cfg, 0, &rank0),
-    ];
-    assert_eq!(
-        format!("{:?}", merge_dumps(dumps).unwrap()),
-        format!("{full_report:?}")
-    );
+    let dumps = vec![dump(&model, &half_cfg, 1, &rank1), dump(&model, &half_cfg, 0, &rank0)];
+    assert_eq!(format!("{:?}", merge_dumps(dumps).unwrap()), format!("{full_report:?}"));
 }
 
 #[test]
@@ -98,15 +86,9 @@ fn merge_rejects_mismatched_configs_and_duplicate_ranks() {
     let output = run_batched(&model, &cfg, 0, 24).unwrap();
     let mut other_cfg = cfg.clone();
     other_cfg.seed = 100;
-    let mismatched = vec![
-        dump(&model, &cfg, 0, &output),
-        dump(&model, &other_cfg, 1, &output),
-    ];
+    let mismatched = vec![dump(&model, &cfg, 0, &output), dump(&model, &other_cfg, 1, &output)];
     assert!(merge_dumps(mismatched).is_err());
-    let duplicated = vec![
-        dump(&model, &cfg, 0, &output),
-        dump(&model, &cfg, 0, &output),
-    ];
+    let duplicated = vec![dump(&model, &cfg, 0, &output), dump(&model, &cfg, 0, &output)];
     assert!(merge_dumps(duplicated).is_err());
 }
 
@@ -151,10 +133,7 @@ fn batched_driver_agrees_with_slotmap_runner() {
     let slotmap = rmc_diagmc::run(model.clone() as Arc<dyn Model>, cfg).unwrap();
 
     let difference = (batched_report.e0_thermo.mean - slotmap.e0_thermo.mean).abs();
-    let sigma = batched_report
-        .e0_thermo
-        .stderr
-        .hypot(slotmap.e0_thermo.stderr);
+    let sigma = batched_report.e0_thermo.stderr.hypot(slotmap.e0_thermo.stderr);
     assert!(
         difference < 5.0 * sigma.max(1.0e-12),
         "e0_thermo disagree: batched {} ± {} vs slotmap {} ± {}",
@@ -165,10 +144,7 @@ fn batched_driver_agrees_with_slotmap_runner() {
     );
 
     let order_difference = (batched_report.mean_order.mean - slotmap.mean_order.mean).abs();
-    let order_sigma = batched_report
-        .mean_order
-        .stderr
-        .hypot(slotmap.mean_order.stderr);
+    let order_sigma = batched_report.mean_order.stderr.hypot(slotmap.mean_order.stderr);
     assert!(
         order_difference < 5.0 * order_sigma.max(1.0e-12),
         "mean order disagrees: {} vs {}",
@@ -188,10 +164,7 @@ fn deadline_truncates_but_reports_honestly() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
     let out = run_batched_with_deadline(&model, &cfg, 0, 24, Some(deadline)).unwrap();
     assert!(out.steps_done > 0, "nothing measured before the deadline");
-    assert!(
-        out.steps_done < cfg.max_steps * cfg.chains,
-        "run was not truncated"
-    );
+    assert!(out.steps_done < cfg.max_steps * cfg.chains, "run was not truncated");
     let out_report = out.report.as_ref().unwrap();
     assert_eq!(out_report.steps_done, out.steps_done);
     assert!(out_report.mean_order.mean.is_finite());

@@ -11,9 +11,7 @@ use rmc_core::time;
 use tabled::{Table, Tabled, settings::Style};
 
 fn lif(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("datasets/LiF")
-        .join(rel)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("datasets/LiF").join(rel)
 }
 
 fn load() -> Option<(EpwData, Crystal, Wigner, EpmatWp)> {
@@ -53,10 +51,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ranks: Vec<usize> = (1..300).step_by(10).collect();
 
     let svd = time!(EphSvd::compress; &wp, 1e-8, ranks[ranks.len() - 1]);
-    log::info!(
-        "max SVD reconstruction error: {:.3e}",
-        svd.max_relative_error(&wp)
-    );
+    log::info!("max SVD reconstruction error: {:.3e}", svd.max_relative_error(&wp));
     let table = time!(VertexTable::build; &e, &c, &w, &svd, grid_n, DEFAULT_PHFREQ_CUTOFF_EV, TablePrecision::F64, DEFAULT_MAX_BYTES)?;
     diagnose_second_order(&table, ranks.last().unwrap());
 

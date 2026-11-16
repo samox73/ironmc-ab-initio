@@ -36,10 +36,7 @@ fn config() -> DiagConfig {
 }
 
 fn base_opts() -> BatchedRunOpts {
-    BatchedRunOpts {
-        max_order_gpu: MAX_ORDER_GPU,
-        ..Default::default()
-    }
+    BatchedRunOpts { max_order_gpu: MAX_ORDER_GPU, ..Default::default() }
 }
 
 fn dump(model: &AbInitioModel, cfg: &DiagConfig, leg: u64, output: &BatchedRunOutput) -> RankDump {
@@ -63,25 +60,16 @@ fn resumed_legs_match_uninterrupted_run() {
     let full = run_batched_opts(&model, &cfg, base_opts()).unwrap();
     assert_eq!(full.cycles_done, 620);
 
-    let leg1 = run_batched_opts(
-        &model,
-        &cfg,
-        BatchedRunOpts {
-            leg_cycles: Some(300),
-            ..base_opts()
-        },
-    )
-    .unwrap();
+    let leg1 =
+        run_batched_opts(&model, &cfg, BatchedRunOpts { leg_cycles: Some(300), ..base_opts() })
+            .unwrap();
     assert_eq!(leg1.cycles_done, 300);
     assert_eq!(leg1.steps_done, (300 - 20) * 5 * cfg.chains);
 
     let leg2 = run_batched_opts(
         &model,
         &cfg,
-        BatchedRunOpts {
-            resume: Some((leg1.cycles_done, leg1.chains.clone())),
-            ..base_opts()
-        },
+        BatchedRunOpts { resume: Some((leg1.cycles_done, leg1.chains.clone())), ..base_opts() },
     )
     .unwrap();
     assert_eq!(leg2.cycles_done, 620);
@@ -92,29 +80,15 @@ fn resumed_legs_match_uninterrupted_run() {
 
     // Merged leg statistics reproduce the single run's estimates (value-level:
     // the batch partitioning differs between one run and two legs).
-    let merged = merge_dumps(vec![
-        dump(&model, &cfg, 0, &leg1),
-        dump(&model, &cfg, 1, &leg2),
-    ])
-    .unwrap();
+    let merged =
+        merge_dumps(vec![dump(&model, &cfg, 0, &leg1), dump(&model, &cfg, 1, &leg2)]).unwrap();
     let full_report = full.report.as_ref().unwrap();
     assert_eq!(merged.steps_done, full_report.steps_done);
     let close = |a: f64, b: f64, what: &str| {
-        assert!(
-            (a - b).abs() <= 1.0e-12 * a.abs().max(b.abs()).max(1.0),
-            "{what}: {a} vs {b}"
-        );
+        assert!((a - b).abs() <= 1.0e-12 * a.abs().max(b.abs()).max(1.0), "{what}: {a} vs {b}");
     };
-    close(
-        merged.e0_thermo.mean,
-        full_report.e0_thermo.mean,
-        "e0_thermo",
-    );
-    close(
-        merged.mean_order.mean,
-        full_report.mean_order.mean,
-        "mean_order",
-    );
+    close(merged.e0_thermo.mean, full_report.e0_thermo.mean, "e0_thermo");
+    close(merged.mean_order.mean, full_report.mean_order.mean, "mean_order");
     close(merged.sign.mean, full_report.sign.mean, "sign");
 
     // Guards: wrong resume shapes fail loudly.
@@ -122,10 +96,7 @@ fn resumed_legs_match_uninterrupted_run() {
         run_batched_opts(
             &model,
             &cfg,
-            BatchedRunOpts {
-                resume: Some((620, leg2.chains.clone())),
-                ..base_opts()
-            },
+            BatchedRunOpts { resume: Some((620, leg2.chains.clone())), ..base_opts() },
         )
         .is_err()
     );
@@ -135,10 +106,7 @@ fn resumed_legs_match_uninterrupted_run() {
         run_batched_opts(
             &model,
             &fewer,
-            BatchedRunOpts {
-                resume: Some((300, leg1.chains.clone())),
-                ..base_opts()
-            },
+            BatchedRunOpts { resume: Some((300, leg1.chains.clone())), ..base_opts() },
         )
         .is_err()
     );
@@ -161,10 +129,7 @@ fn extending_max_steps_matches_fresh_long_run() {
     let leg2 = run_batched_opts(
         &model,
         &long,
-        BatchedRunOpts {
-            resume: Some((leg1.cycles_done, leg1.chains.clone())),
-            ..base_opts()
-        },
+        BatchedRunOpts { resume: Some((leg1.cycles_done, leg1.chains.clone())), ..base_opts() },
     )
     .unwrap();
     assert_eq!(leg2.cycles_done, 1220);
@@ -172,11 +137,8 @@ fn extending_max_steps_matches_fresh_long_run() {
     assert_eq!(leg1.steps_done + leg2.steps_done, fresh.steps_done);
 
     // Legs with different max_steps merge (same trajectory).
-    let merged = merge_dumps(vec![
-        dump(&model, &short, 0, &leg1),
-        dump(&model, &long, 1, &leg2),
-    ])
-    .unwrap();
+    let merged =
+        merge_dumps(vec![dump(&model, &short, 0, &leg1), dump(&model, &long, 1, &leg2)]).unwrap();
     let fresh_report = fresh.report.as_ref().unwrap();
     assert_eq!(merged.steps_done, fresh_report.steps_done);
     assert!(

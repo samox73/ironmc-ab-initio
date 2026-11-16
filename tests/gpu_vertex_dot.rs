@@ -34,10 +34,7 @@ fn synthetic_table() -> VertexTable {
         Tab::F32(
             (0..len)
                 .map(|_| {
-                    Complex::new(
-                        rng.random_range(-1.0f32..1.0),
-                        rng.random_range(-1.0f32..1.0),
-                    )
+                    Complex::new(rng.random_range(-1.0f32..1.0), rng.random_range(-1.0f32..1.0))
                 })
                 .collect(),
         )
@@ -73,10 +70,6 @@ fn all_variants_match_cpu_oracle() {
     for variant in Variant::ALL {
         let (values, _) = tables.evaluate(variant, &ks, &qs, &nus, false);
         let err = max_rel_error(&table, &ks, &qs, &nus, &values);
-        assert!(
-            err <= 1.0e-6,
-            "variant {} exceeds tolerance: {err:.3e}",
-            variant.name()
-        );
+        assert!(err <= 1.0e-6, "variant {} exceeds tolerance: {err:.3e}", variant.name());
     }
 }

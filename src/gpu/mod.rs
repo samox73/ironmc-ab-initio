@@ -14,9 +14,5 @@ pub mod vertex_bench;
 pub type SelectedRuntime = cubecl::cuda::CudaRuntime;
 #[cfg(all(feature = "gpu-hip", not(feature = "gpu-cuda")))]
 pub type SelectedRuntime = cubecl::hip::HipRuntime;
-#[cfg(all(
-    feature = "gpu-cpu",
-    not(feature = "gpu-hip"),
-    not(feature = "gpu-cuda")
-))]
+#[cfg(all(feature = "gpu-cpu", not(feature = "gpu-hip"), not(feature = "gpu-cuda")))]
 pub type SelectedRuntime = cubecl::cpu::CpuRuntime;

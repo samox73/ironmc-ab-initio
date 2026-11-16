@@ -14,9 +14,7 @@ use rmc_ab_initio::reconstruct::{RY_TO_EV, RY_TO_THZ, interpolate_d_polar, inter
 use rmc_ab_initio::vertex_table::DEFAULT_PHFREQ_CUTOFF_EV;
 
 fn lif(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("datasets/LiF")
-        .join(rel)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("datasets/LiF").join(rel)
 }
 
 fn main() {
@@ -35,11 +33,7 @@ fn main() {
                 let i = index / (n * n);
                 let j = index / n % n;
                 let k = index % n;
-                let q = Vector3::new(
-                    i as f64 / n as f64,
-                    j as f64 / n as f64,
-                    k as f64 / n as f64,
-                );
+                let q = Vector3::new(i as f64 / n as f64, j as f64 / n as f64, k as f64 / n as f64);
                 let eps_neg_q = interpolate_h(&epw, &wig, -q).0[0] - cbm;
                 let g = g_long_branch(&cry, &epw, &wig, q, DEFAULT_PHFREQ_CUTOFF_EV);
                 let ph = interpolate_d_polar(&epw, &cry, &wig, q);

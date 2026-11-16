@@ -8,9 +8,7 @@ use rmc_ab_initio::vertex_table::{
 use std::path::PathBuf;
 
 fn lif(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("datasets/LiF")
-        .join(rel)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("datasets/LiF").join(rel)
 }
 
 #[test]
@@ -70,9 +68,5 @@ fn compressed_lif_vertex_has_no_wiring_errors() {
         worst = worst.max((f32_table.full_indices(k, q, nu) - expected).norm());
         scale = scale.max(expected.norm());
     }
-    assert!(
-        worst / scale < 1.0e-5,
-        "max f32 vertex drift is {:.3e}",
-        worst / scale
-    );
+    assert!(worst / scale < 1.0e-5, "max f32 vertex drift is {:.3e}", worst / scale);
 }

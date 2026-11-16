@@ -11,7 +11,7 @@
 # engine remains available as the `run-flat` subcommand — the GPU-parity
 # reference — but is not exposed here.
 
-use common.nu [ROOT config-names run-dirs]
+use common.nu [ROOT config-names run-dirs run-dumps]
 
 # CPU run of a DiagConfig on this node's cores; writes a RankDump + Checkpoint
 # into --out-dir for resume and `merge`. `config` may be a path or a name from
@@ -105,13 +105,19 @@ export def merge [
     --out: string                 # merged report path (default <dir>/merged.json)
 ] {
     cd $ROOT
-    # Same dir resolution as run/flat: relative run dirs live in the data root.
-    let data_root = ($env.IRONMC_DATA_ROOT? | default ($ROOT | path expand))
-    let dir = if ($dir | str starts-with "/") { $dir } else { $data_root | path join $dir }
-    let dumps = (glob ($dir | path join "batches-rank*.bin"))
-    if ($dumps | is-empty) {
-        error make {msg: $"no batches-rank*.bin in ($dir)"}
-    }
-    let out = ($out | default ($dir | path join "merged.json"))
-    (^target/release/rmc-ab-initio merge --out $out ...$dumps)
+    let run = (run-dumps $dir)
+    let out = ($out | default ($run.dir | path join "merged.json"))
+    (^target/release/rmc-ab-initio merge --out $out ...$run.dumps)
+}
+
+# Export every RankDump in a run dir to one HDF5 file of raw batches (row = one
+# batch), the input of notebooks/statistics.ipynb. Same dir resolution as merge.
+export def export-h5 [
+    dir: string@run-dirs          # e.g. runs/cpu/n50-prod
+    --out: string                 # HDF5 path (default <dir>/batches.h5)
+] {
+    cd $ROOT
+    let run = (run-dumps $dir)
+    let out = ($out | default ($run.dir | path join "batches.h5"))
+    (^target/release/rmc-ab-initio export --out $out ...$run.dumps)
 }

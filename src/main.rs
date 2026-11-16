@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
+use hdf5_pure::{AttrValue, FileBuilder};
 use rmc_ab_initio::config::AbInitioConfig;
+use rmc_ab_initio::dump::{RankDump, save_bytes_atomic};
 use rmc_ab_initio::eph_svd::{DEFAULT_TOL, EphSvd};
 use rmc_ab_initio::epw::{Crystal, EpmatWp, EpwData, Wigner};
 use rmc_ab_initio::flat::FlatDiagram;
@@ -28,13 +30,7 @@ fn build_reduced(dataset: &Path, n: usize) -> Result<ReducedModel, Box<dyn std::
     let e = EpwData::read(dataset.join("epwdata.fmt"))?;
     let c = Crystal::read(dataset.join("crystal.fmt"))?;
     let w = Wigner::read(dataset.join("wigner.fmt"))?;
-    let wp = EpmatWp::read(
-        dataset.join("out/LiF.epmatwp"),
-        e.nbnd,
-        e.nrr_k,
-        e.nmodes,
-        e.nrr_g,
-    )?;
+    let wp = EpmatWp::read(dataset.join("out/LiF.epmatwp"), e.nbnd, e.nrr_k, e.nmodes, e.nrr_g)?;
     if !wp.data[0].is_finite() {
         return Err("epmatwp is all-NaN; regenerate the EPW e-ph tensor".into());
     }
@@ -49,13 +45,8 @@ fn epmatwp_path(dataset: &Path) -> BoxResult<PathBuf> {
     }
     let mut matches = std::fs::read_dir(dataset.join("out"))?
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "epmatwp")
-        });
-    let path = matches
-        .next()
-        .ok_or("no .epmatwp file found in dataset/out")?;
+        .filter(|path| path.extension().is_some_and(|extension| extension == "epmatwp"));
+    let path = matches.next().ok_or("no .epmatwp file found in dataset/out")?;
     if matches.next().is_some() {
         return Err("multiple .epmatwp files found in dataset/out".into());
     }
@@ -66,29 +57,20 @@ fn load_vertex_inputs(dataset: &Path) -> BoxResult<(EpwData, Crystal, Wigner, Ep
     let epw = EpwData::read(dataset.join("epwdata.fmt"))?;
     let crystal = Crystal::read(dataset.join("crystal.fmt"))?;
     let wigner = Wigner::read(dataset.join("wigner.fmt"))?;
-    let epmat = EpmatWp::read(
-        epmatwp_path(dataset)?,
-        epw.nbnd,
-        epw.nrr_k,
-        epw.nmodes,
-        epw.nrr_g,
-    )?;
+    let epmat = EpmatWp::read(epmatwp_path(dataset)?, epw.nbnd, epw.nrr_k, epw.nmodes, epw.nrr_g)?;
     if !epmat.data.first().is_some_and(|value| value.is_finite()) {
         return Err("epmatwp is empty or non-finite; regenerate the EPW e-ph tensor".into());
     }
     Ok((epw, crystal, wigner, epmat))
 }
 
-fn options(args: impl Iterator<Item = String>) -> BoxResult<BTreeMap<String, String>> {
-    let mut args = args;
+fn options(mut args: impl Iterator<Item = String>) -> BoxResult<BTreeMap<String, String>> {
     let mut options = BTreeMap::new();
     while let Some(name) = args.next() {
         if !name.starts_with("--") {
             return Err(format!("expected an option, got '{name}'").into());
         }
-        let value = args
-            .next()
-            .ok_or_else(|| format!("missing value for '{name}'"))?;
+        let value = args.next().ok_or_else(|| format!("missing value for '{name}'"))?;
         options.insert(name, value);
     }
     Ok(options)
@@ -103,9 +85,9 @@ where
     T::Err: std::fmt::Display,
 {
     match options.remove(name) {
-        Some(value) => value
-            .parse()
-            .map_err(|error| format!("invalid {name} value '{value}': {error}").into()),
+        Some(value) => {
+            value.parse().map_err(|error| format!("invalid {name} value '{value}': {error}").into())
+        }
         None => default.ok_or_else(|| format!("missing required option {name}").into()),
     }
 }
@@ -120,9 +102,10 @@ fn parse_p_ext(arg: &str) -> BoxResult<nalgebra::Vector3<f64>> {
         .map_err(|error| format!("invalid --p-ext value '{arg}': {error}"))?;
     match parts.as_slice() {
         [x, y, z] => Ok(nalgebra::Vector3::new(*x, *y, *z)),
-        _ => Err(
-            format!("--p-ext needs exactly three comma-separated components, got '{arg}'").into(),
-        ),
+        _ => {
+            Err(format!("--p-ext needs exactly three comma-separated components, got '{arg}'")
+                .into())
+        }
     }
 }
 
@@ -147,11 +130,8 @@ fn env_table_max_bytes() -> BoxResult<Option<u64>> {
 
 fn table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     let mut options = options(args)?;
-    let dataset = PathBuf::from(
-        options
-            .remove("--dataset")
-            .unwrap_or_else(|| "datasets/LiF".to_string()),
-    );
+    let dataset =
+        PathBuf::from(options.remove("--dataset").unwrap_or_else(|| "datasets/LiF".to_string()));
     let grid_n: usize = take(&mut options, "--grid", None)?;
     let total_rank: usize = take(&mut options, "--total-rank", None)?;
     let precision: TablePrecision = take(&mut options, "--precision", Some(TablePrecision::F32))?;
@@ -180,11 +160,7 @@ fn table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         if precision != TablePrecision::F32 {
             return Err("GPU fill produces f32 tables only; use --precision f32".into());
         }
-        if cfg!(not(any(
-            feature = "gpu-cpu",
-            feature = "gpu-hip",
-            feature = "gpu-cuda"
-        ))) {
+        if cfg!(not(any(feature = "gpu-cpu", feature = "gpu-hip", feature = "gpu-cuda"))) {
             return Err(
                 "GPU fill needs a GPU runtime: build with --features gpu-cuda (or gpu-cpu)".into(),
             );
@@ -194,17 +170,11 @@ fn table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     // band-edge shift to `table-merge`; --shard and --shards go together.
     let shard: Option<usize> = options
         .remove("--shard")
-        .map(|v| {
-            v.parse()
-                .map_err(|e| format!("invalid --shard value '{v}': {e}"))
-        })
+        .map(|v| v.parse().map_err(|e| format!("invalid --shard value '{v}': {e}")))
         .transpose()?;
     let shards: Option<usize> = options
         .remove("--shards")
-        .map(|v| {
-            v.parse()
-                .map_err(|e| format!("invalid --shards value '{v}': {e}"))
-        })
+        .map(|v| v.parse().map_err(|e| format!("invalid --shards value '{v}': {e}")))
         .transpose()?;
     let out = options.remove("--out").map_or_else(
         || dataset.join(VertexTable::cache_filename(grid_n, total_rank, precision)),
@@ -216,9 +186,7 @@ fn table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
 
     let (shard, shards) = match (shard, shards) {
         (None, None) => {
-            build_full_table(
-                &dataset, grid_n, total_rank, precision, max_bytes, device, &out,
-            )?;
+            build_full_table(&dataset, grid_n, total_rank, precision, max_bytes, device, &out)?;
             return Ok(());
         }
         (Some(i), Some(s)) => (i, s),
@@ -229,15 +197,7 @@ fn table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     }
     let nk = grid_n.checked_pow(3).ok_or("grid cubed overflows usize")?;
     let (lo, hi) = (shard * nk / shards, (shard + 1) * nk / shards);
-    let meta = ShardMeta {
-        grid_n,
-        shards,
-        shard,
-        lo,
-        hi,
-        total_rank,
-        precision,
-    };
+    let meta = ShardMeta { grid_n, shards, shard, lo, hi, total_rank, precision };
     let shard_out = {
         let mut name = out.into_os_string();
         name.push(format!(".shard-{shard}-of-{shards}"));
@@ -248,22 +208,17 @@ fn table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     // resubmitting the devel job is a plain no-op for finished shards.
     if shard_out.exists()
         && let Ok(existing) = VertexTable::read_shard_meta(&shard_out)
-            && existing == meta {
-                println!(
-                    "shard {shard}/{shards} already built: {}",
-                    shard_out.display()
-                );
-                return Ok(());
-            }
+        && existing == meta
+    {
+        println!("shard {shard}/{shards} already built: {}", shard_out.display());
+        return Ok(());
+    }
 
     let (epw, crystal, wigner, epmat) = load_vertex_inputs(&dataset)?;
     let started = Instant::now();
     let svd = EphSvd::compress_global(&epmat, DEFAULT_TOL, total_rank);
     println!("compression time: {:.3} s", started.elapsed().as_secs_f64());
-    println!(
-        "shard {shard}/{shards}: points [{lo}, {hi}) of {nk} (components={})",
-        svd.rank()
-    );
+    println!("shard {shard}/{shards}: points [{lo}, {hi}) of {nk} (components={})", svd.rank());
     println!("output: {}", shard_out.display());
     let started = Instant::now();
     let table = VertexTable::build_range(
@@ -283,11 +238,7 @@ fn table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     println!("build time: {:.3} s", started.elapsed().as_secs_f64());
     let started = Instant::now();
     table.save_shard(&meta, &shard_out)?;
-    println!(
-        "wrote {} in {:.3} s",
-        shard_out.display(),
-        started.elapsed().as_secs_f64()
-    );
+    println!("wrote {} in {:.3} s", shard_out.display(), started.elapsed().as_secs_f64());
     Ok(())
 }
 
@@ -331,20 +282,15 @@ fn build_full_table(
     println!("build time: {:.3} s", started.elapsed().as_secs_f64());
     let started = Instant::now();
     table.save(out)?;
-    println!(
-        "wrote {} in {:.3} s",
-        out.display(),
-        started.elapsed().as_secs_f64()
-    );
+    println!("wrote {} in {:.3} s", out.display(), started.elapsed().as_secs_f64());
     Ok(())
 }
 
 /// `table-merge --out <final.rmcvtab> <shards...>`: reassemble a full table from
 /// its complete shard set (validates the set, applies the global band-edge shift).
-fn table_merge_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
+fn table_merge_command(mut args: impl Iterator<Item = String>) -> BoxResult<()> {
     let mut out: Option<PathBuf> = None;
     let mut paths = Vec::new();
-    let mut args = args;
     while let Some(arg) = args.next() {
         if arg == "--out" {
             out = Some(PathBuf::from(args.next().ok_or("missing value for --out")?));
@@ -358,10 +304,7 @@ fn table_merge_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     if paths.is_empty() {
         return Err("no shard files given".into());
     }
-    let shards = paths
-        .iter()
-        .map(VertexTable::load_shard)
-        .collect::<Result<Vec<_>, _>>()?;
+    let shards = paths.iter().map(VertexTable::load_shard).collect::<Result<Vec<_>, _>>()?;
     let started = Instant::now();
     let table = VertexTable::merge_shards(shards)?;
     table.save(&out)?;
@@ -439,11 +382,9 @@ fn load_resume(
     // max_steps may grow between legs (extending the schedule is exact: step
     // keys are absolute); everything else must match.
     if !same_trajectory(&checkpoint.config, config) {
-        return Err(
-            "checkpoint config differs from --config (only max_steps may change); \
+        return Err("checkpoint config differs from --config (only max_steps may change); \
              refusing to resume"
-                .into(),
-        );
+            .into());
     }
     if checkpoint.chain_offset != chain_offset {
         return Err("checkpoint chain offset differs from --rank; refusing to resume".into());
@@ -594,15 +535,7 @@ fn write_leg_outputs(
     // A warmup-only leg (deadline hit inside warmup) has no samples: nothing
     // to dump for merge; the checkpoint below still records its progress.
     if output.steps_done > 0 {
-        write_rank_dump(
-            out_dir,
-            rank,
-            leg,
-            config,
-            model,
-            &output.data,
-            output.steps_done,
-        )?;
+        write_rank_dump(out_dir, rank, leg, config, model, &output.data, output.steps_done)?;
     }
 
     let spc = config.steps_per_cycle.max(1);
@@ -776,11 +709,9 @@ fn load_slotmap_resume(
     }
     let checkpoint = SlotmapCheckpoint::load(&checkpoint_path)?;
     if !same_trajectory(&checkpoint.config, config) {
-        return Err(
-            "checkpoint config differs from --config (only max_steps may change); \
+        return Err("checkpoint config differs from --config (only max_steps may change); \
              refusing to resume"
-                .into(),
-        );
+            .into());
     }
     if checkpoint.chain_offset != chain_offset {
         return Err("checkpoint chain offset differs from --rank; refusing to resume".into());
@@ -884,15 +815,7 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
 
     // This leg's samples → RankDump (for merge); every chain's final state → the
     // checkpoint (for the next leg).
-    write_rank_dump(
-        &out_dir,
-        rank,
-        leg,
-        &config,
-        &model,
-        &leg_out.data,
-        leg_out.steps_done,
-    )?;
+    write_rank_dump(&out_dir, rank, leg, &config, &model, &leg_out.data, leg_out.steps_done)?;
     let checkpoint_path = out_dir.join(SlotmapCheckpoint::filename(rank));
     SlotmapCheckpoint {
         config: config.clone(),
@@ -928,12 +851,11 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
 }
 
 /// Merge rank dumps into one report: `merge [--out report.json] <dumps...>`.
-fn merge_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
+fn merge_command(mut args: impl Iterator<Item = String>) -> BoxResult<()> {
     use rmc_ab_initio::dump::{RankDump, merge_dumps};
 
     let mut out: Option<PathBuf> = None;
     let mut paths = Vec::new();
-    let mut args = args;
     while let Some(arg) = args.next() {
         if arg == "--out" {
             out = Some(PathBuf::from(args.next().ok_or("missing value for --out")?));
@@ -944,10 +866,7 @@ fn merge_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     if paths.is_empty() {
         return Err("usage: merge [--out report.json] <batches-rank*.bin...>".into());
     }
-    let dumps = paths
-        .iter()
-        .map(RankDump::load)
-        .collect::<Result<Vec<_>, _>>()?;
+    let dumps = paths.iter().map(RankDump::load).collect::<Result<Vec<_>, _>>()?;
     let report = merge_dumps(dumps)?;
     match out {
         Some(out) => {
@@ -1092,9 +1011,7 @@ fn vbench_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     let n_evals: usize = take(&mut options, "--evals", Some(1 << 22))?;
     let seed: u64 = take(&mut options, "--seed", Some(7))?;
     let variants = rmc_ab_initio::gpu::vertex_bench::Variant::parse_list(
-        &options
-            .remove("--variants")
-            .unwrap_or_else(|| "scalar,vector,coop".to_string()),
+        &options.remove("--variants").unwrap_or_else(|| "scalar,vector,coop".to_string()),
     )?;
     if let Some(unknown) = options.keys().next() {
         return Err(format!("unknown option {unknown}").into());
@@ -1126,22 +1043,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some("run-flat") => run_flat_command(args)?,
         Some("run-gpu") => run_gpu_command(args)?,
         Some("merge") => merge_command(args)?,
+        Some("export") => export_command(args)?,
         Some("vbench") => vbench_command(args)?,
         Some("model") => {
-            let dataset = args
-                .next()
-                .ok_or("usage: model <dataset_dir> <out.json> [grid_n]")?;
-            let out = args
-                .next()
-                .ok_or("usage: model <dataset_dir> <out.json> [grid_n]")?;
+            let dataset = args.next().ok_or("usage: model <dataset_dir> <out.json> [grid_n]")?;
+            let out = args.next().ok_or("usage: model <dataset_dir> <out.json> [grid_n]")?;
             let n: usize = args.next().map(|s| s.parse()).transpose()?.unwrap_or(8);
             let m = build_reduced(Path::new(&dataset), n)?;
             m.save(&out)?;
-            println!(
-                "wrote {out}: {} q-points, omega_LO={:.1} meV",
-                m.q.len(),
-                m.omega_lo_mev
-            );
+            println!("wrote {out}: {} q-points, omega_LO={:.1} meV", m.q.len(), m.omega_lo_mev);
         }
         Some("alpha") => {
             let cfg = match args.next() {
@@ -1152,9 +1062,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some(path) => {
             let cfg = load_config(path)?;
-            let dir = args
-                .next()
-                .map_or_else(|| PathBuf::from("results-abinitio"), PathBuf::from);
+            let dir = args.next().map_or_else(|| PathBuf::from("results-abinitio"), PathBuf::from);
             let report = run_and_write(&cfg, &dir)?;
             println!("{}", report.text());
             println!("results_dir: {}", dir.display());
@@ -1168,18 +1076,123 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Export rank dumps' raw batches to one HDF5 file for offline analysis:
+/// `export --out <file.h5> <batches-rank*.bin...>`. Row = one batch.
+fn export_command(mut args: impl Iterator<Item = String>) -> BoxResult<()> {
+    let mut out: Option<PathBuf> = None;
+    let mut paths = Vec::new();
+    while let Some(arg) = args.next() {
+        if arg == "--out" {
+            out = Some(PathBuf::from(args.next().ok_or("missing value for --out")?));
+        } else {
+            paths.push(PathBuf::from(arg));
+        }
+    }
+
+    let usage = "usage: export --out <file.h5> <batches-rank*.bin...>";
+    let out = out.ok_or(usage)?;
+    if paths.is_empty() {
+        return Err(usage.into());
+    }
+    let mut dumps = paths.iter().map(RankDump::load).collect::<Result<Vec<_>, _>>()?;
+    dumps.sort_by_key(|dump| (dump.rank, dump.leg));
+    let config = &dumps[0].config;
+    let n_batches = config.n_batches as u64;
+    let num_bins = config.num_bins;
+    // TODO(statistics-persistence phase 4): use shared first_fit_bin helper
+    // from rmc:diagmc::measure once it exists; this is summarize's definition.
+    let bin_width = config.max_tau / num_bins as f64;
+    let first_fit_bin =
+        (0..num_bins).take_while(|&bin| (bin as f64 + 0.5) * bin_width < config.tau_fit).count();
+    let (mut rank, mut leg, mut chain, mut batch) = (vec![], vec![], vec![], vec![]);
+    let (mut count, mut zeroth, mut order_sum) = (vec![], vec![], vec![]);
+    let (mut phase_sum, mut hist, mut eloc_hist) = (vec![], vec![], vec![]);
+    for dump in &dumps {
+        let batches = dump.data.batches();
+        if batches.len() as u64 != dump.chains * n_batches {
+            return Err(format!(
+                "rank {} leg {}: {} batches, expected chains * n_batches = {} * {} = {}",
+                dump.rank,
+                dump.leg,
+                batches.len(),
+                dump.chains,
+                n_batches,
+                dump.chains * n_batches
+            )
+            .into());
+        }
+        for (i, b) in batches.iter().enumerate() {
+            let i = i as u64;
+            rank.push(dump.rank);
+            leg.push(dump.rank);
+            chain.push(dump.rank * dump.chains + i / n_batches);
+            batch.push(i % n_batches);
+            count.push(b.count);
+            zeroth.push(b.zeroth);
+            order_sum.push(b.order_sum);
+            phase_sum.extend([b.phase_sum.re, b.phase_sum.im]);
+            if !b.hist.is_empty() && b.hist.len() != num_bins {
+                return Err(format!(
+                    "rank {} batch {i}: {} bins, confiig says {num_bins}",
+                    dump.rank,
+                    b.hist.len()
+                )
+                .into());
+            }
+            for bin in 0..num_bins {
+                let h = b.hist.get(bin).copied().unwrap_or_default();
+                let e = b.eloc_hist.get(bin).copied().unwrap_or_default();
+                hist.extend([h.re, h.im]);
+                eloc_hist.extend([e.re, e.im]);
+            }
+        }
+    }
+    let n = rank.len() as u64;
+    let bins = num_bins as u64;
+
+    let mut file = FileBuilder::new();
+
+    let mut labels = file.create_group("labels");
+    labels.create_dataset("rank").with_u64_data(&rank);
+    labels.create_dataset("leg").with_u64_data(&leg);
+    labels.create_dataset("chain").with_u64_data(&chain);
+    labels.create_dataset("batch").with_u64_data(&batch);
+    file.add_group(labels.finish());
+
+    let mut data = file.create_group("batches");
+    data.create_dataset("count").with_u64_data(&count);
+    data.create_dataset("zeroth").with_u64_data(&zeroth);
+    data.create_dataset("order_sum").with_f64_data(&order_sum);
+    data.create_dataset("phase_sum").with_f64_data(&phase_sum).with_shape(&[n, 2]);
+    data.create_dataset("hist").with_f64_data(&hist).with_shape(&[n, bins, 2]);
+    data.create_dataset("eloc_hist").with_f64_data(&eloc_hist).with_shape(&[n, bins, 2]);
+    file.add_group(data.finish());
+
+    file.set_attr("config", AttrValue::String(serde_json::to_string(config)?));
+    file.set_attr("first_fit_bin", AttrValue::U64(first_fit_bin as u64));
+    file.set_attr(
+        "code_versions",
+        AttrValue::StringArray(dumps.iter().map(|d| d.code.clone()).collect()),
+    );
+    file.set_attr("dump_rank", AttrValue::U64Array(dumps.iter().map(|d| d.rank).collect()));
+    file.set_attr("dump_leg", AttrValue::U64Array(dumps.iter().map(|d| d.leg).collect()));
+    file.set_attr(
+        "dump_steps_done",
+        AttrValue::U64Array(dumps.iter().map(|d| d.steps_done).collect()),
+    );
+    save_bytes_atomic(&out, &file.finish()?)?;
+    println!("exported {n} batches from {} dumps [{}]", dumps.len(), out.display());
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn table_cli_parses_values_and_rejects_bad_memory_limits() {
-        let mut parsed = options(
-            ["--grid", "50", "--precision", "f32"]
-                .into_iter()
-                .map(str::to_owned),
-        )
-        .unwrap();
+        let mut parsed =
+            options(["--grid", "50", "--precision", "f32"].into_iter().map(str::to_owned)).unwrap();
         assert_eq!(take::<usize>(&mut parsed, "--grid", None).unwrap(), 50);
         assert_eq!(
             take::<TablePrecision>(&mut parsed, "--precision", None).unwrap(),

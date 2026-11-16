@@ -8,9 +8,7 @@ use rmc_ab_initio::reconstruct::{GammaModel, interpolate_d, interpolate_h};
 use std::path::PathBuf;
 
 fn lif(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("datasets/LiF")
-        .join(rel)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("datasets/LiF").join(rel)
 }
 
 #[test]
@@ -21,16 +19,9 @@ fn h_gamma_cbm_below_degenerate_p_manifold() {
     assert_eq!(ev.len(), 4);
     assert!((ev[0] - 9.6143).abs() < 1e-3, "CBM = {}", ev[0]); // Li-s, non-degenerate
     for k in 1..4 {
-        assert!(
-            (ev[k] - 24.3795).abs() < 1e-3,
-            "p-manifold[{k}] = {}",
-            ev[k]
-        );
+        assert!((ev[k] - 24.3795).abs() < 1e-3, "p-manifold[{k}] = {}", ev[k]);
     }
-    assert!(
-        ev[1] - ev[0] > 10.0,
-        "CBM should sit well below the p-manifold"
-    );
+    assert!(ev[1] - ev[0] > 10.0, "CBM should sit well below the p-manifold");
 }
 
 #[test]
@@ -45,11 +36,7 @@ fn d_gamma_acoustic_sum_rule_and_to() {
     }
     for k in 3..6 {
         // 3-fold TO; LO-TO splitting is subtracted here, restored by item 7.
-        assert!(
-            (om[k] - 11.9537).abs() < 1e-2,
-            "optical mode {k}: {}",
-            om[k]
-        );
+        assert!((om[k] - 11.9537).abs() < 1e-2, "optical mode {k}: {}", om[k]);
     }
 }
 
@@ -59,10 +46,7 @@ fn d_gamma_acoustic_sum_rule_and_to() {
 fn lowest_band_follows_wannier_l_gamma_x_path() {
     let path = lif("LiF_band.dat");
     if !path.exists() {
-        eprintln!(
-            "skipping: {} absent (regenerate via run_pipeline.nu)",
-            path.display()
-        );
+        eprintln!("skipping: {} absent (regenerate via run_pipeline.nu)", path.display());
         return;
     }
     let epw = EpwData::read(lif("epwdata.fmt")).unwrap();
@@ -78,11 +62,8 @@ fn lowest_band_follows_wannier_l_gamma_x_path() {
         .lines()
         .skip(1)
         .map(|line| {
-            let value: Vec<f64> = line
-                .split_whitespace()
-                .take(3)
-                .map(|field| field.parse().unwrap())
-                .collect();
+            let value: Vec<f64> =
+                line.split_whitespace().take(3).map(|field| field.parse().unwrap()).collect();
             Vector3::new(value[0], value[1], value[2])
         })
         .collect();
@@ -98,10 +79,7 @@ fn lowest_band_follows_wannier_l_gamma_x_path() {
 fn reduced_g_lo_finite_at_small_q() {
     let path = lif("out/LiF.epmatwp");
     if !path.exists() {
-        eprintln!(
-            "skipping: {} absent (regenerate via run_pipeline.nu)",
-            path.display()
-        );
+        eprintln!("skipping: {} absent (regenerate via run_pipeline.nu)", path.display());
         return;
     }
     let e = EpwData::read(lif("epwdata.fmt")).unwrap();
@@ -111,24 +89,15 @@ fn reduced_g_lo_finite_at_small_q() {
     if !g.data[0].is_finite() {
         // Guard against a regressed EPW run (ultrasoft pseudos → all-NaN e-ph; see
         // EPH-NAN-DIAGNOSIS.md). A norm-conserving run is finite and validates below.
-        eprintln!(
-            "skipping: {} is all-NaN; regenerate the EPW e-ph tensor",
-            path.display()
-        );
+        eprintln!("skipping: {} is all-NaN; regenerate the EPW e-ph tensor", path.display());
         return;
     }
 
     let model = GammaModel::build(&e, &c, &w, &g);
-    assert!(
-        (model.cbm_energy_ev - 9.6143).abs() < 1e-3,
-        "CBM = {}",
-        model.cbm_energy_ev
-    );
+    assert!((model.cbm_energy_ev - 9.6143).abs() < 1e-3, "CBM = {}", model.cbm_energy_ev);
 
     let (omega, g2) = model.reduced(&e, &c, &w, Vector3::new(0.05, 0.0, 0.0));
-    let lo = (0..omega.len())
-        .max_by(|&a, &b| omega[a].partial_cmp(&omega[b]).unwrap())
-        .unwrap();
+    let lo = (0..omega.len()).max_by(|&a, &b| omega[a].partial_cmp(&omega[b]).unwrap()).unwrap();
     assert!(omega[lo] > 10.0, "omega_LO = {}", omega[lo]);
     assert!(g2[lo].is_finite() && g2[lo] > 0.0, "|g_LO|^2 = {}", g2[lo]);
 }

@@ -190,17 +190,14 @@ fn phases(grid_n: usize, start: usize, np: usize, irvec: &[[i64; 3]]) -> (Vec<f6
     let nrr = irvec.len();
     let mut re = vec![0.0f64; np * nrr];
     let mut im = vec![0.0f64; np * nrr];
-    re.par_chunks_mut(nrr)
-        .zip(im.par_chunks_mut(nrr))
-        .enumerate()
-        .for_each(|(p, (rr, ii))| {
-            let pt = VertexTable::point_for(grid_n, start + p);
-            for (r, &rv) in irvec.iter().enumerate() {
-                let ph = phase(pt, rv);
-                rr[r] = ph.re;
-                ii[r] = ph.im;
-            }
-        });
+    re.par_chunks_mut(nrr).zip(im.par_chunks_mut(nrr)).enumerate().for_each(|(p, (rr, ii))| {
+        let pt = VertexTable::point_for(grid_n, start + p);
+        for (r, &rv) in irvec.iter().enumerate() {
+            let ph = phase(pt, rv);
+            rr[r] = ph.re;
+            ii[r] = ph.im;
+        }
+    });
     (re, im)
 }
 

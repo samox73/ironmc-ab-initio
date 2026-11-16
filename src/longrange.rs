@@ -45,9 +45,7 @@ pub fn gg_cart(cry: &Crystal, m: [i64; 3], q: Vector3<f64>) -> Vector3<f64> {
 
 /// `g·ε·g`.
 fn eps_quad(eps: &[[f64; 3]; 3], g: Vector3<f64>) -> f64 {
-    (0..3)
-        .map(|a| g[a] * (0..3).map(|b| eps[a][b] * g[b]).sum::<f64>())
-        .sum()
+    (0..3).map(|a| g[a] * (0..3).map(|b| eps[a][b] * g[b]).sum::<f64>()).sum()
 }
 
 /// `(g·Z*_κ)` per Cartesian component: `[Σ_p g_p Z*[p][i]]_i`.
@@ -136,10 +134,7 @@ pub(crate) fn project_cartesian_branches(
     let evec = quantized_eigenvectors(cry, phonons, phfreq_cutoff_ev);
     (0..cry.nmodes)
         .map(|nu| {
-            (0..cry.nmodes)
-                .map(|a| cartesian[a] * evec[nu * cry.nmodes + a])
-                .sum::<Cf>()
-                * RY_TO_EV
+            (0..cry.nmodes).map(|a| cartesian[a] * evec[nu * cry.nmodes + a]).sum::<Cf>() * RY_TO_EV
         })
         .collect()
 }
@@ -263,16 +258,10 @@ mod tests {
         let (cry, epw) = toy();
         let near = norm(&g_long_cart(&cry, &epw, Vector3::new(0.02, 0.0, 0.0)));
         let far = norm(&g_long_cart(&cry, &epw, Vector3::new(0.10, 0.0, 0.0)));
-        assert!(
-            near > far,
-            "‖g_L‖ should grow toward Γ: near={near} far={far}"
-        );
+        assert!(near > far, "‖g_L‖ should grow toward Γ: near={near} far={far}");
         let mid = norm(&g_long_cart(&cry, &epw, Vector3::new(0.05, 0.0, 0.0)));
         let ratio = mid / far;
-        assert!(
-            ratio > 1.6 && ratio < 2.4,
-            "expected ~1/q scaling, got ratio {ratio}"
-        );
+        assert!(ratio > 1.6 && ratio < 2.4, "expected ~1/q scaling, got ratio {ratio}");
     }
 
     #[test]
@@ -295,11 +284,7 @@ mod tests {
         let mut phonons = Phonons {
             omega_thz: vec![0.5e-3 / RY_TO_EV * RY_TO_THZ; cry.nmodes],
             evec: (0..cry.nmodes)
-                .map(|nu| {
-                    (0..cry.nmodes)
-                        .map(|a| Cf::new(f64::from(a == nu), 0.0))
-                        .collect()
-                })
+                .map(|nu| (0..cry.nmodes).map(|a| Cf::new(f64::from(a == nu), 0.0)).collect())
                 .collect(),
         };
         assert!(
@@ -309,9 +294,7 @@ mod tests {
         );
         phonons.omega_thz.fill(2.0e-3 / RY_TO_EV * RY_TO_THZ);
         assert!(
-            quantized_eigenvectors(&cry, &phonons, 1.0e-3)
-                .iter()
-                .any(|value| value.norm() > 0.0)
+            quantized_eigenvectors(&cry, &phonons, 1.0e-3).iter().any(|value| value.norm() > 0.0)
         );
     }
 }

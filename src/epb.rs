@@ -43,7 +43,7 @@ impl Epb {
         let marker = u32::from_le_bytes(raw[0..4].try_into().unwrap()) as usize;
         if marker + 8 != raw.len() {
             return Err(
-                format!("epb: record marker {marker} != file body {}", raw.len() - 8).into(),
+                format!("epb: record marker {marker} != file body {}", raw.len() - 8).into()
             );
         }
         let nqc = u32::from_le_bytes(raw[4..8].try_into().unwrap()) as usize;
@@ -68,18 +68,7 @@ impl Epb {
             })
             .collect();
 
-        Ok(Epb {
-            nqc,
-            nks,
-            nbnd,
-            nbndep,
-            nmodes,
-            xqc,
-            raw,
-            et_off,
-            dynq_off,
-            epmatq_off,
-        })
+        Ok(Epb { nqc, nks, nbnd, nbndep, nmodes, xqc, raw, et_off, dynq_off, epmatq_off })
     }
 
     /// Coarse dynamical matrix `dynq[a,b]` at q-point `iq`, flat row-major
@@ -111,11 +100,7 @@ impl Epb {
     /// (LiF: 5, the 6th nscf band).
     pub fn argmin_k(&self, cbm_band: usize) -> usize {
         (0..self.nks)
-            .min_by(|&a, &b| {
-                self.et(a, cbm_band)
-                    .partial_cmp(&self.et(b, cbm_band))
-                    .unwrap()
-            })
+            .min_by(|&a, &b| self.et(a, cbm_band).partial_cmp(&self.et(b, cbm_band)).unwrap())
             .unwrap()
     }
 

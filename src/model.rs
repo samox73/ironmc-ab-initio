@@ -98,11 +98,7 @@ pub fn regular_grid(n: usize) -> Vec<Vector3<f64>> {
                 if i == 0 && j == 0 && k == 0 {
                     continue;
                 }
-                q.push(Vector3::new(
-                    i as f64 / n as f64,
-                    j as f64 / n as f64,
-                    k as f64 / n as f64,
-                ));
+                q.push(Vector3::new(i as f64 / n as f64, j as f64 / n as f64, k as f64 / n as f64));
             }
         }
     }
@@ -118,19 +114,13 @@ fn optical_g2_ev2(g_cart: &[Complex64], ph: &Phonons, cry: &Crystal, omega_lo_ry
     let n = cry.nmodes;
     // optical = the 3 highest-|ω| branches.
     let mut idx: Vec<usize> = (0..n).collect();
-    idx.sort_by(|&a, &b| {
-        ph.omega_thz[b]
-            .abs()
-            .partial_cmp(&ph.omega_thz[a].abs())
-            .unwrap()
-    });
+    idx.sort_by(|&a, &b| ph.omega_thz[b].abs().partial_cmp(&ph.omega_thz[a].abs()).unwrap());
     let denom = (2.0 * omega_lo_ry).sqrt();
     idx.iter()
         .take(3)
         .map(|&v| {
-            let g: Complex64 = (0..n)
-                .map(|a| ph.evec[v][a] * g_cart[a] / (cry.mass(a / 3)).sqrt())
-                .sum();
+            let g: Complex64 =
+                (0..n).map(|a| ph.evec[v][a] * g_cart[a] / (cry.mass(a / 3)).sqrt()).sum();
             (g / denom).norm_sqr() * RY_TO_EV * RY_TO_EV
         })
         .sum()
@@ -141,11 +131,7 @@ fn optical_g2_ev2(g_cart: &[Complex64], ph: &Phonons, cry: &Crystal, omega_lo_ry
 /// restores the LO–TO splitting at finite q. Available per-q for a future
 /// dispersive-ω_LO model (the Einstein prototype holds ω_LO at Γ).
 pub fn omega_lo_ry(epw: &EpwData, cry: &Crystal, wig: &Wigner, q: Vector3<f64>) -> f64 {
-    interpolate_d_polar(epw, cry, wig, q)
-        .omega_thz
-        .iter()
-        .cloned()
-        .fold(f64::MIN, f64::max)
+    interpolate_d_polar(epw, cry, wig, q).omega_thz.iter().cloned().fold(f64::MIN, f64::max)
         / RY_TO_THZ
 }
 
@@ -158,10 +144,7 @@ pub fn lo_to_frequencies(epw: &EpwData, cry: &Crystal, wig: &Wigner) -> (f64, f6
         .cloned()
         .fold(f64::MIN, f64::max)
         / RY_TO_THZ;
-    (
-        omega_to_ry,
-        omega_lo_ry(epw, cry, wig, Vector3::new(1e-3, 0.0, 0.0)),
-    )
+    (omega_to_ry, omega_lo_ry(epw, cry, wig, Vector3::new(1e-3, 0.0, 0.0)))
 }
 
 #[cfg(test)]

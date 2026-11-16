@@ -42,7 +42,7 @@ fn save_atomic(path: &Path, magic: &[u8; 8], value: &impl Serialize) -> BoxResul
 /// `bytes` to `<path>.tmp`, fsync, rename over `path`: a kill mid-write (OOM,
 /// node failure — the very cases checkpoints exist for) must never truncate
 /// the previous good file, which for a checkpoint is the run's only resume point.
-fn save_bytes_atomic(path: &Path, bytes: &[u8]) -> BoxResult<()> {
+pub fn save_bytes_atomic(path: &Path, bytes: &[u8]) -> BoxResult<()> {
     let tmp = path.with_added_extension("tmp");
     let mut file = std::fs::File::create(&tmp)?;
     file.write_all(bytes)?;
@@ -127,7 +127,7 @@ pub fn merge_dumps(mut dumps: Vec<RankDump>) -> BoxResult<Report> {
     for dump in &dumps[1..] {
         if !same_trajectory(&dump.config, &first.config) {
             return Err(
-                format!("rank {} config differs from rank {}", dump.rank, first.rank).into(),
+                format!("rank {} config differs from rank {}", dump.rank, first.rank).into()
             );
         }
         if dump.electron_energy_pext != first.electron_energy_pext {
@@ -149,11 +149,7 @@ pub fn merge_dumps(mut dumps: Vec<RankDump>) -> BoxResult<Report> {
     let config = first.config.clone();
     let electron_energy_pext = first.electron_energy_pext;
     let steps_done: u64 = dumps.iter().map(|dump| dump.steps_done).sum();
-    let data = dumps
-        .into_iter()
-        .map(|dump| dump.data)
-        .reduce(Merge::merge)
-        .expect("non-empty");
+    let data = dumps.into_iter().map(|dump| dump.data).reduce(Merge::merge).expect("non-empty");
     let mut report = summarize(
         data,
         electron_energy_pext,

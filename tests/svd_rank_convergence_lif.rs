@@ -18,9 +18,7 @@ use rmc_ab_initio::vertex_table::{
 use std::path::PathBuf;
 
 fn lif(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("datasets/LiF")
-        .join(rel)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("datasets/LiF").join(rel)
 }
 
 #[test]
@@ -76,10 +74,7 @@ fn second_order_energy_converges_with_total_rank() {
         )
         .unwrap();
         eprintln!("total {total}: pair_ranks {:?}", svd.pair_ranks());
-        (
-            e2(&table, true, &usize::MAX),
-            e2(&table, false, &usize::MAX),
-        )
+        (e2(&table, true, &usize::MAX), e2(&table, false, &usize::MAX))
     });
 
     eprintln!("total  E2_full[eV]  E2_short[eV]  err_vs_ref[eV]");
@@ -98,20 +93,11 @@ fn second_order_energy_converges_with_total_rank() {
     // Γ-row E² proxies — the authoritative rank-300 systematic is the DMC
     // Δ_rank measurement (cargo gate-dmc).
     let err_800 = (values[7].0 - reference).abs();
-    assert!(
-        err_800 < 0.005,
-        "total rank 800 is {err_800:.6} eV from the untruncated reference"
-    );
+    assert!(err_800 < 0.005, "total rank 800 is {err_800:.6} eV from the untruncated reference");
     let err_300 = (values[4].0 - reference).abs();
-    assert!(
-        err_300 < 0.030,
-        "total rank 300 is {err_300:.6} eV from the untruncated reference"
-    );
+    assert!(err_300 < 0.030, "total rank 300 is {err_300:.6} eV from the untruncated reference");
     // Long-range dominance: the exact polar term carries ~80% of E², which is
     // why modest short-range budgets are usable at all. Measured 20.8%.
     let short_fraction = reference_short.abs() / reference.abs();
-    assert!(
-        short_fraction < 0.35,
-        "short-range E² fraction is {short_fraction:.3}"
-    );
+    assert!(short_fraction < 0.35, "short-range E² fraction is {short_fraction:.3}");
 }
