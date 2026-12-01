@@ -3,35 +3,33 @@
 # Sharded builds (large n within a 10-min devel leg). The n³ grid splits into S
 # balanced slabs, one per rank; each rank fills its slab, shards resume across
 # legs, and `merge-shards` reassembles the final .rmcvtab (applying the global
-# band-edge shift once). Under slurm the shards and the merged table are written
-# to the run's results dir ($IRONMC_OUT_DIR = <out-dir>/results), NOT datasets/ —
-# so a build can't clobber a canonical table. Once validated, `ironmc tables
-# promote <n>` copies the finished .rmcvtab into datasets/LiF.
+# band-edge shift once). In a job the shards and the merged table are written
+# to the calculation's results dir ($IRONMC_OUT_DIR), NOT datasets/ — so a build
+# can't clobber a canonical table. Once validated, `ironmc tables promote <n>`
+# copies the finished .rmcvtab into datasets/LiF.
 #
-# `slurm submit` auto-derives --out-dir = runs/tables/n<grid> for these table
-# targets, so a grid's shard and merge jobs share a dir with nothing to repeat.
+# A grid's build is one calculation; the merge is a second kind of submission
+# into the same results dir (`calc start --run`).
 #
 # CPU-fill recipe — zen3_0512_devel has 5 nodes, so use all 5; --shards
-# auto-matches --ranks, and merge discovers the count on disk:
+# auto-matches the ranks, and merge discovers the count on disk:
 #
-#   ironmc slurm submit { ironmc tables shard 120 } --partition zen3_0512 --devel --ranks 5
-#   # resubmit the same line until every shard reports "already built" (resume), then:
-#   ironmc slurm submit { ironmc tables merge-shards 120 } --devel
-#   # → runs/tables/n120/results/table-n120-r800-f32.rmcvtab
+#   ironmc calc new tables.n120 --run "ironmc tables shard 120" --partition zen3_0512 --devel --ranks 5
+#   ironmc calc start tables.n120
+#   # start again until every shard reports "already built" (resume), then:
+#   ironmc calc start tables.n120 --run "ironmc tables merge-shards 120" --override {ranks: 1}
+#   # → calcs/tables/n120/results/table-n120-r800-f32.rmcvtab
 #
 # GPU fill — one shard per A100 (4 GPUs across the 2 devel nodes). `--device gpu`
 # runs the gpu-cuda binary (the Fourier fill on the A100s; base data stays CPU),
-# which is exactly what a GPU-partition submit prebuilds — no in-job rebuild:
+# which is exactly what a GPU-partition submission prebuilds — no in-job rebuild:
 #
-#   ironmc slurm submit { ironmc tables shard 120 --device gpu } --partition zen3_0512_a100x2 --devel --ranks 4
-#   ironmc slurm submit { ironmc tables merge-shards 120 } --devel
+#   ironmc calc new tables.n120-gpu --run "ironmc tables shard 120 --device gpu" --partition zen3_0512_a100x2 --devel --ranks 4
 #
-# The derived dir is device-independent (runs/tables/n120 for both), so a grid's
-# GPU and CPU builds share it — pass an explicit --out-dir to keep them apart.
 # Lower $env.RMC_GPU_CHUNK (default 16384 points/launch) if a shard OOMs the GPU.
 # CPU fill (--device cpu, the default) still runs best on zen3_0512's 5 nodes: a
-# GPU-partition submit prebuilds only gpu-cuda, so a CPU `cargo run` there would
-# recompile in-job.
+# GPU-partition submission prebuilds only gpu-cuda, so a CPU `cargo run` there
+# would recompile in-job.
 #
 # Validate a merge without clobbering an existing table by directing it elsewhere:
 #   ironmc tables build 65 --out /tmp/ref.rmcvtab   # single-node reference
@@ -41,10 +39,10 @@
 use common.nu [ROOT CUDA_TARGET_DIR DATASET table-path]
 use cuda.nu
 
-# Where sharded builds read/write their table files: the slurm run's results dir
-# ($IRONMC_OUT_DIR, set by `slurm submit --out-dir`) when in a job, else
-# datasets/LiF for a local build. Keeps job output under runs/.../results so a
-# build can't accidentally overwrite a canonical table in datasets/ — promote
+# Where sharded builds read/write their table files: the calculation's results
+# dir ($IRONMC_OUT_DIR) when in a job, else datasets/LiF for a local build.
+# Keeps job output out of datasets/, so a build can't accidentally overwrite a
+# canonical table — promote
 # the finished .rmcvtab into datasets/LiF (`tables promote`) once validated.
 def out-base [] {
     $env.IRONMC_OUT_DIR? | default $DATASET
@@ -96,7 +94,7 @@ export def shard [
     cd $ROOT
     let max_args = if $max_gib == null { [] } else { [--max-gib $max_gib] }
     # A GPU fill needs the gpu-cuda binary — build/run that exact feature set so it
-    # matches what `slurm submit` prebuilds on a GPU partition (no in-job rebuild).
+    # matches what a GPU-partition submission prebuilds (no in-job rebuild).
     # `cuda load` first: libnvrtc is dlopened at run time and cudarc reads
     # $CUDA_PATH, neither of which the batch script provides on its own.
     let feat_args = if $device == "gpu" { cuda load; [--features gpu-cuda --target-dir $CUDA_TARGET_DIR] } else { [] }
@@ -158,16 +156,16 @@ export def reference [grid: int = 20] {
 
 # Promote a validated table from its run's results dir into datasets/LiF, where
 # `cpu run`/`gpu run` look for it (they hardcode the canonical table-path). The
-# source defaults to the dir `slurm submit` derives for table jobs.
+# source defaults to the results dir of the calculation tables.n<grid>.
 export def promote [
     grid: int
     --rank-table: int = 800
     --precision: string = "f32"
-    --from: string                # source dir (default runs/tables/n<grid>/results)
+    --from: string                # source dir (default calcs/tables/n<grid>/results)
     --force                       # overwrite an existing canonical table
 ] {
     let data_root = ($env.IRONMC_DATA_ROOT? | default ($ROOT | path expand))
-    let from = ($from | default ($data_root | path join runs tables $"n($grid)" results))
+    let from = ($from | default ($data_root | path join calcs tables $"n($grid)" results))
     let name = $"table-n($grid)-r($rank_table)-($precision).rmcvtab"
     let src = ($from | path join $name)
     if not ($src | path exists) {

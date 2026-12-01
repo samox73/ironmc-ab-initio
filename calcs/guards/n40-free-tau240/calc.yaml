@@ -1,0 +1,16 @@
+title: Free-τ guard at 40³
+status: open
+question: Does the per-bin E(τ) reproduce the fixed-τ points, and where is the plateau?
+run: ironmc cpu run 40
+slurm:
+  partition: zen3_0512
+  devel: true
+  ranks: 5
+blocked_by: []
+opened_at: 2026-11-24T10:33:53+01:00
+closed_at: null
+outcome: null
+notes:
+- noted_at: 2026-12-01T16:25:31+01:00
+  text: earlier legs are in runs/guards/n40-free-tau240/; move its jobs/ and results/ into calcs/guards/n40-free-tau240/ before continuing
+derived_from: null

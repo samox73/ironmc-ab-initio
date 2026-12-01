@@ -1,0 +1,20 @@
+title: Dispersion sweep 40³
+status: open
+question: Polaron mass from the small-p window.
+run: ironmc dispersion point 40
+slurm:
+  array_dirs:
+  - x1
+  - x2
+  - x3
+  - x4
+  partition: zen3_0512_a100x2
+  devel: true
+  ranks: 2
+  rounds: 1
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-01T16:25:31+01:00
+closed_at: null
+outcome: null
+notes: []

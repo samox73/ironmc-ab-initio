@@ -1,12 +1,15 @@
-# ironmc-ab-initio: cluster sync, mounts, and builds.
+# ironmc-ab-initio: cluster downloads, mounts, and builds.
 #
-#   make sync         push code to replica + VSC-5, pull VSC-5 runs/ back
-#   make mount-vsc    sshfs-mount VSC-5's runs/ at ./runs-vsc (unmount-vsc to undo)
+#   make download     fetch the big outputs of calcs/ (*.h5, job logs) from VSC-5
+#   make upload-epw   send the EPW e-ph tensor (datasets/LiF/out/*.epmatwp) to VSC-5
+#   make mount-vsc    sshfs-mount VSC-5's runs/ archive at ./runs-vsc (unmount-vsc to undo)
 #   make build-vsc    release build tuned for the VSC-5 zen3 nodes
 #
-# The framework is the sibling checkout ../ironmc (Cargo.toml path deps). The
-# cluster mirrors that layout: $DATA/ironmc-ab-initio (this repo, datasets,
-# runs) next to $DATA/ironmc (framework sources only), so every sync pushes both.
+# Code, configs and calculations (calcs/, with their small outputs) travel by
+# git in both directions: commit and push here, `git pull` on the cluster, and
+# the reverse for what the cluster produced. The cluster holds both checkouts
+# side by side: $DATA/ironmc-ab-initio (this repo) next to $DATA/ironmc (the
+# framework, ../ironmc here). Only what git ignores moves with the targets below.
 
 # Recipes are nushell. Make expands $(VAR) before nu sees the line, so any $
 # meant for nushell (variables, $"...") must be written $$ to survive make.
@@ -21,38 +24,34 @@ VSC_PORT           := 27
 VSC_SSHFS_OPTIONS  := ServerAliveInterval=15,ServerAliveCountMax=3
 REPLICA            := recker@replica.mpi.univie.ac.at
 
-.DEFAULT_GOAL := sync
+.DEFAULT_GOAL := download
 
-.PHONY: sync sync-vsc sync-replica mount-vsc unmount-vsc build-vsc
+.PHONY: download upload-epw sync-replica mount-vsc unmount-vsc build-vsc
 
-sync: sync-replica sync-vsc
-
-# The cargo-relevant sources (this repo's and the framework's) are pushed with
-# --no-times --checksum: preserved local mtimes (often older than the cluster's
-# cargo fingerprints) make cargo skip rebuilding freshly synced source. Changed
-# files land with mtime = now, so cargo rebuilds exactly what changed;
-# --checksum keeps unchanged files untransferred (their old mtimes stay put).
-# Only the cargo sources get this — checksumming the whole tree would read
-# datasets/ (~17 GB) on both ends. The framework's .git goes along so build.rs
-# on the cluster records the framework commit the sources came from.
-sync-vsc:
+# The gitignored outputs worth having locally: batches.h5 and the diagnostics
+# files (the notebooks' input) and the job logs. Dumps and checkpoints (*.bin)
+# stay on the cluster. Tracked files are never transferred here — they arrive
+# by `git pull` — so a download cannot disagree with git.
+download:
 	@let data = (ssh -S none -p $(VSC_PORT) $(VSC_HOST) printenv DATA | str trim)
 	if ($$data | is-empty) { error make { msg: "DATA is empty on $(VSC_HOST) — is it set?" } }
-	print "\nUploading the framework to VSC5"
-	rsync -avP --no-times --checksum -e 'ssh -S none -p $(VSC_PORT)' --relative ../ironmc/./crates ../ironmc/./Cargo.toml ../ironmc/./Cargo.lock ../ironmc/./.git $$"$(VSC_HOST):($$data)/ironmc/"
-	print "\nUploading ironmc-ab-initio to VSC5"
-	rsync -avP --no-times --checksum -e 'ssh -S none -p $(VSC_PORT)' --relative ./src ./tests ./examples ./build.rs ./Cargo.toml ./Cargo.lock $$"$(VSC_HOST):($$data)/ironmc-ab-initio/"
-	let excludes = ["--exclude=/target/" "--exclude=/target-cuda/" "--exclude=/.worktrees/" "--exclude=/runs/" "--exclude=/runs-vsc/" "--exclude=/src/" "--exclude=/tests/" "--exclude=/examples/" "--exclude=/build.rs" "--exclude=/Cargo.toml" "--exclude=/Cargo.lock" "--exclude=*.rmcvtab" "--exclude=*.rmcvtab.shard-*"]
-	rsync -avP -e 'ssh -S none -p $(VSC_PORT)' ...$$excludes ./ $$"$(VSC_HOST):($$data)/ironmc-ab-initio/"
-	print "\nDownloading from VSC5"
-	rsync -avP -e 'ssh -S none -p $(VSC_PORT)' "--exclude=*.rmcvtab" "--exclude=*.rmcvtab.shard-*" "--exclude=batches-rank*.bin" "--exclude=checkpoint-rank*.bin" $$"$(VSC_HOST):($$data)/ironmc-ab-initio/runs" ./
+	rsync -avP --prune-empty-dirs -e 'ssh -S none -p $(VSC_PORT)' "--include=*/" "--include=*.h5" "--include=*.out" "--exclude=*" $$"$(VSC_HOST):($$data)/ironmc-ab-initio/calcs" ./
+
+# The one input git does not carry and the cluster cannot rebuild cheaply: the
+# EPW e-ph tensor the vertex-table builds read (epwdata.fmt, crystal.fmt and
+# wigner.fmt are tracked). Needed once per dataset.
+upload-epw:
+	@let data = (ssh -S none -p $(VSC_PORT) $(VSC_HOST) printenv DATA | str trim)
+	if ($$data | is-empty) { error make { msg: "DATA is empty on $(VSC_HOST) — is it set?" } }
+	let dest = $$"($$data)/ironmc-ab-initio/datasets/LiF/out"
+	ssh -S none -p $(VSC_PORT) $(VSC_HOST) mkdir -p $$dest
+	rsync -avP -e 'ssh -S none -p $(VSC_PORT)' ...(glob datasets/LiF/out/*.epmatwp) $$"$(VSC_HOST):($$dest)/"
 
 sync-replica:
 	rsync -avP --exclude=/target/ --exclude=/mcforge/ ../ironmc/ $(REPLICA):~/ironmc/
 	rsync -avP --exclude=/target/ --exclude=/target-cuda/ --exclude=/.worktrees/ --exclude=/runs/ --exclude=/runs-vsc/ ./ $(REPLICA):~/ironmc-ab-initio/
 
-# runs/ mounts at ./runs-vsc, not ./runs: sync-vsc rsyncs into ./runs, and a
-# pull into a live sshfs mount would write straight back to the cluster.
+# The cluster's runs/ archive mounts at ./runs-vsc, beside the local ./runs.
 mount-vsc:
 	@def mounted [p] { (mountpoint -q $$p | complete).exit_code == 0 }
 	let data = (ssh -p $(VSC_PORT) $(VSC_HOST) printenv DATA | str trim)

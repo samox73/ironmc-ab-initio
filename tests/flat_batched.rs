@@ -177,3 +177,45 @@ fn deadline_truncates_but_reports_honestly() {
     assert!(warmup_only.report.is_none());
     assert_eq!(warmup_only.steps_done, 0);
 }
+
+/// The diagnostics file reproduces the thermodynamic estimator from its
+/// finest blocking level, and a warmup-only leg still yields a readable file
+/// with no measured cycles.
+#[test]
+fn diagnostics_file_matches_report_and_survives_warmup_only_leg() {
+    let model = synthetic_model(7);
+    let cfg = test_config(4);
+    let attrs = |cycle_start| rmc_diagmc::DiagnosticsAttrs {
+        rank: 0,
+        leg: 0,
+        chain_offset: 0,
+        leg_start_cycle: Some(cycle_start),
+        warmup_cycles: cfg.warmup_steps.div_ceil(cfg.steps_per_cycle),
+        steps_per_cycle: cfg.steps_per_cycle,
+        first_fit_bin: rmc_diagmc::first_fit_bin(cfg.num_bins, cfg.max_tau, cfg.tau_fit) as u64,
+        code: "test".to_string(),
+    };
+
+    let out = run_batched(&model, &cfg, 0, 24).unwrap();
+    let bytes = rmc_diagmc::diagnostics_h5(&out.data, &attrs(out.cycle_start)).unwrap();
+    let file = hdf5_pure::File::from_bytes(bytes).unwrap();
+    let sum = file.dataset("blocking/sum").unwrap();
+    let shape = sum.shape().unwrap();
+    assert_eq!((shape[0], shape[2]), (4, 4));
+    let sum = sum.read_f64().unwrap();
+    // Level 0 of chain c starts at c * K * 4; observables are (n, Re φ, A, B).
+    let stride = (shape[1] * shape[2]) as usize;
+    let (a, b) = (0..4).fold((0.0, 0.0), |(a, b), chain| {
+        (a + sum[chain * stride + 2], b + sum[chain * stride + 3])
+    });
+    let e0 = out.report.as_ref().unwrap().e0_thermo.mean;
+    assert!((a / b - e0).abs() < 1.0e-12, "level-0 ΣA/ΣB = {} vs report {e0}", a / b);
+
+    let expired = std::time::Instant::now();
+    let warmup_only = run_batched_with_deadline(&model, &cfg, 0, 24, Some(expired)).unwrap();
+    let bytes = rmc_diagmc::diagnostics_h5(&warmup_only.data, &attrs(0)).unwrap();
+    let file = hdf5_pure::File::from_bytes(bytes).unwrap();
+    let cycles = file.dataset("cycles").unwrap().read_u64().unwrap();
+    assert_eq!(cycles.len(), 8);
+    assert!(cycles.chunks(2).all(|row| row[1] == 0), "measured cycles in a warmup-only leg");
+}

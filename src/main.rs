@@ -317,30 +317,6 @@ fn table_merge_command(mut args: impl Iterator<Item = String>) -> BoxResult<()> 
     Ok(())
 }
 
-fn table_run_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
-    let mut options = options(args)?;
-    let table_path: PathBuf = take(&mut options, "--table", None)?;
-    let config = match options.remove("--config") {
-        Some(path) => serde_json::from_slice(&std::fs::read(path)?)?,
-        None => DiagConfig::default(),
-    };
-    if let Some(unknown) = options.keys().next() {
-        return Err(format!("unknown option {unknown}").into());
-    }
-    let table = Arc::new(VertexTable::load(table_path)?);
-    let started = Instant::now();
-    let report = rmc_diagmc::run(Arc::new(AbInitioModel::new(table)), config)?;
-    let wall_secs = started.elapsed().as_secs_f64();
-    // steps_done is the honest count under a deadline stop; wall includes
-    // warmup and summarize (percent-level for production shapes).
-    log::info!(
-        "DMC complete: {wall_secs:.3} s, {:.3e} steps/sec across all chains",
-        report.steps_done as f64 / wall_secs
-    );
-    println!("{}", serde_json::to_string_pretty(&report)?);
-    Ok(())
-}
-
 fn load_config(path: impl AsRef<Path>) -> BoxResult<AbInitioConfig> {
     let mut config = AbInitioConfig::load_json(path)?;
     if let Some(max_bytes) = env_table_max_bytes()? {
@@ -390,7 +366,7 @@ fn load_resume(
         return Err("checkpoint chain offset differs from --rank; refusing to resume".into());
     }
     // Provenance note, not a guard: reproducing a run means rebuilding at the
-    // recorded hash (`slurm submit --commit-hash`); mixed-code legs are allowed.
+    // recorded hash (a calculation's `commit_hash` field); mixed-code legs are allowed.
     if checkpoint.code != rmc_ab_initio::code_version() {
         log::warn!(
             "code drift: checkpoint from {}, this binary is {}",
@@ -434,36 +410,27 @@ fn write_run_metadata(
     table_path: &Path,
     grid_n: usize,
     svd_rank: usize,
-    // The external momentum this run samples (fractional coordinates). `None`
-    // only in metadata-only mode without an explicit --p-ext, whose config's
-    // p_ext is a placeholder that must not be recorded.
-    p_ext: Option<nalgebra::Vector3<f64>>,
+    // The external momentum this run samples (fractional coordinates).
+    p_ext: nalgebra::Vector3<f64>,
 ) -> BoxResult<()> {
-    let mut metadata = serde_json::json!({
+    let metadata = serde_json::json!({
         "engine": engine,
         "grid": grid_n,
         // Components actually kept by the SVD (the filename's r<N> is the cap).
         "svd_rank": svd_rank,
         "table": table_path.file_name().map(|name| name.to_string_lossy()),
+        "p_ext": [p_ext.x, p_ext.y, p_ext.z],
     });
-    if let Some(p) = p_ext {
-        metadata["p_ext"] = serde_json::json!([p.x, p.y, p.z]);
-    }
     let path = out_dir.join("run-metadata.json");
     if path.exists() {
         let recorded: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
-        // Files written before p_ext was recorded (or by metadata-only mode
-        // without --p-ext) are compared without it and then upgraded in place;
-        // a recorded p_ext must match exactly.
+        // A file without p_ext is compared without it and then completed in
+        // place; a recorded p_ext must match exactly.
         let mut expected = metadata.clone();
-        if recorded.get("p_ext").is_none() || p_ext.is_none() {
+        if recorded.get("p_ext").is_none() {
             expected.as_object_mut().map(|m| m.remove("p_ext"));
         }
-        let mut recorded_cmp = recorded.clone();
-        if p_ext.is_none() {
-            recorded_cmp.as_object_mut().map(|m| m.remove("p_ext"));
-        }
-        if recorded_cmp != expected {
+        if recorded != expected {
             return Err(format!(
                 "{} does not match this invocation: recorded {recorded}, this run would \
                  write {metadata}; refusing to continue a run with a different table, engine, \
@@ -472,7 +439,7 @@ fn write_run_metadata(
             )
             .into());
         }
-        if recorded == metadata || p_ext.is_none() || rank != 0 {
+        if recorded == metadata || rank != 0 {
             return Ok(());
         }
     } else if rank != 0 {
@@ -515,6 +482,36 @@ fn write_rank_dump(
     Ok(())
 }
 
+/// Save one leg's per-chain diagnostics (log-binned trace + blocking
+/// accumulators) next to its `RankDump`. `leg_start_cycle` is `None` for the
+/// slotmap engine, whose chains stop asynchronously.
+fn write_diagnostics(
+    out_dir: &Path,
+    rank: u64,
+    leg: u64,
+    config: &DiagConfig,
+    chain_offset: u64,
+    leg_start_cycle: Option<u64>,
+    data: &MeasurementData,
+) -> BoxResult<()> {
+    let spc = config.steps_per_cycle.max(1);
+    let attrs = rmc_diagmc::DiagnosticsAttrs {
+        rank,
+        leg,
+        chain_offset,
+        leg_start_cycle,
+        warmup_cycles: config.warmup_steps.div_ceil(spc),
+        steps_per_cycle: spc,
+        first_fit_bin: rmc_diagmc::first_fit_bin(config.num_bins, config.max_tau, config.tau_fit)
+            as u64,
+        code: rmc_ab_initio::code_version().to_string(),
+    };
+    let path = out_dir.join(rmc_ab_initio::dump::diagnostics_filename(rank, leg));
+    save_bytes_atomic(&path, &rmc_diagmc::diagnostics_h5(data, &attrs)?)?;
+    log::info!("wrote {}", path.display());
+    Ok(())
+}
+
 /// Write one leg's `RankDump` + batched `Checkpoint` + result JSON to `out_dir`
 /// and print the closing summary. `extra` merges engine-specific fields into the
 /// result JSON. Used by the batched `run-flat` and `run-gpu`.
@@ -537,6 +534,16 @@ fn write_leg_outputs(
     if output.steps_done > 0 {
         write_rank_dump(out_dir, rank, leg, config, model, &output.data, output.steps_done)?;
     }
+    // Written even for a warmup-only leg: the trace covers warmup cycles.
+    write_diagnostics(
+        out_dir,
+        rank,
+        leg,
+        config,
+        chain_offset,
+        Some(output.cycle_start),
+        &output.data,
+    )?;
 
     let spc = config.steps_per_cycle.max(1);
     let total_cycles = config.warmup_steps.div_ceil(spc) + config.max_steps.div_ceil(spc);
@@ -598,7 +605,7 @@ fn run_flat_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     let mut options = options(args)?;
     let table_path: PathBuf = take(&mut options, "--table", None)?;
     let mut config: DiagConfig = match options.remove("--config") {
-        Some(path) => serde_json::from_slice(&std::fs::read(path)?)?,
+        Some(path) => rmc_ab_initio::diag_config::load(path)?,
         None => DiagConfig::default(),
     };
     // 0 = keep the config's chain count (lets wrappers always pass the flag).
@@ -612,13 +619,11 @@ fn run_flat_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     // A first-class override like --chains: the config the engine runs — and
     // the checkpoint records, and same_trajectory pins across legs — is the
     // post-override one; no patched temp config anywhere.
-    let p_ext_given = match options.remove("--p-ext") {
-        Some(p_ext) if !p_ext.is_empty() => {
-            config.p_ext = parse_p_ext(&p_ext)?;
-            true
-        }
-        _ => false,
-    };
+    if let Some(p_ext) = options.remove("--p-ext")
+        && !p_ext.is_empty()
+    {
+        config.p_ext = parse_p_ext(&p_ext)?;
+    }
     let rank: u64 = take(&mut options, "--rank", Some(0))?;
     let max_order_gpu: usize = take(&mut options, "--max-order-gpu", Some(DEFAULT_MAX_ORDER_GPU))?;
     let leg_cycles: u64 = take(&mut options, "--leg-cycles", Some(0))?;
@@ -629,20 +634,6 @@ fn run_flat_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         return Err(format!("unknown option {unknown}").into());
     }
 
-    // Metadata-only mode — see the run-cpu twin of this block.
-    if config.max_steps == 0 {
-        let head = VertexTable::load_head(&table_path)?;
-        return write_run_metadata(
-            &out_dir,
-            rank,
-            "cpu-flat",
-            &table_path,
-            head.grid_n,
-            head.s.len(),
-            p_ext_given.then_some(config.p_ext),
-        );
-    }
-
     let table = Arc::new(VertexTable::load(&table_path)?);
     write_run_metadata(
         &out_dir,
@@ -651,7 +642,7 @@ fn run_flat_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         &table_path,
         table.grid_n,
         table.s.len(),
-        Some(config.p_ext),
+        config.p_ext,
     )?;
     let model = Arc::new(AbInitioModel::new(table));
     let chain_offset = rank * config.chains;
@@ -717,7 +708,7 @@ fn load_slotmap_resume(
         return Err("checkpoint chain offset differs from --rank; refusing to resume".into());
     }
     // Provenance note, not a guard: reproducing a run means rebuilding at the
-    // recorded hash (`slurm submit --commit-hash`); mixed-code legs are allowed.
+    // recorded hash (a calculation's `commit_hash` field); mixed-code legs are allowed.
     if checkpoint.code != rmc_ab_initio::code_version() {
         log::warn!(
             "code drift: checkpoint from {}, this binary is {}",
@@ -747,7 +738,7 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     let mut options = options(args)?;
     let table_path: PathBuf = take(&mut options, "--table", None)?;
     let mut config: DiagConfig = match options.remove("--config") {
-        Some(path) => serde_json::from_slice(&std::fs::read(path)?)?,
+        Some(path) => rmc_ab_initio::diag_config::load(path)?,
         None => DiagConfig::default(),
     };
     // 0 = keep the config's chain count (lets wrappers always pass the flag).
@@ -761,36 +752,17 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     // A first-class override like --chains: the config the engine runs — and
     // the checkpoint records, and same_trajectory pins across legs — is the
     // post-override one; no patched temp config anywhere.
-    let p_ext_given = match options.remove("--p-ext") {
-        Some(p_ext) if !p_ext.is_empty() => {
-            config.p_ext = parse_p_ext(&p_ext)?;
-            true
-        }
-        _ => false,
-    };
+    if let Some(p_ext) = options.remove("--p-ext")
+        && !p_ext.is_empty()
+    {
+        config.p_ext = parse_p_ext(&p_ext)?;
+    }
     let rank: u64 = take(&mut options, "--rank", Some(0))?;
     // Mandatory: every run is named. An anonymous run cannot be resumed, merged,
     // or told apart from an accidental identical resubmission.
     let out_dir: PathBuf = take(&mut options, "--out-dir", None)?;
     if let Some(unknown) = options.keys().next() {
         return Err(format!("unknown option {unknown}").into());
-    }
-
-    // max_steps == 0 never samples (`DiagConfig::validate` rejects it), so it is
-    // the explicit metadata-only mode (configs/metadata-only.json): annotate an
-    // existing run with run-metadata.json and exit, never touching its dumps.
-    // Reads only the table head, not the tens-of-GiB payload — login-node safe.
-    if config.max_steps == 0 {
-        let head = VertexTable::load_head(&table_path)?;
-        return write_run_metadata(
-            &out_dir,
-            rank,
-            "cpu-slotmap",
-            &table_path,
-            head.grid_n,
-            head.s.len(),
-            p_ext_given.then_some(config.p_ext),
-        );
     }
 
     let table = Arc::new(VertexTable::load(&table_path)?);
@@ -801,7 +773,7 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         &table_path,
         table.grid_n,
         table.s.len(),
-        Some(config.p_ext),
+        config.p_ext,
     )?;
     let model = Arc::new(AbInitioModel::new(table));
     let chain_offset = rank * config.chains;
@@ -816,6 +788,7 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     // This leg's samples → RankDump (for merge); every chain's final state → the
     // checkpoint (for the next leg).
     write_rank_dump(&out_dir, rank, leg, &config, &model, &leg_out.data, leg_out.steps_done)?;
+    write_diagnostics(&out_dir, rank, leg, &config, chain_offset, None, &leg_out.data)?;
     let checkpoint_path = out_dir.join(SlotmapCheckpoint::filename(rank));
     SlotmapCheckpoint {
         config: config.clone(),
@@ -847,6 +820,31 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         leg_out.steps_done as f64 / wall_secs,
         result_path.display()
     );
+    Ok(())
+}
+
+/// `check-config`: decide before a job is queued whether its config can run.
+/// `--engine cpu|flat|gpu` picks the engine's rules; `--ranks`, `--grid` and
+/// `--p-ext` describe the submission; `--against <config>` is the config the
+/// run dir was built with so far (only `max_steps` may differ from it).
+fn check_config_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
+    use rmc_ab_initio::diag_config::{Engine, Submission, check};
+
+    let mut options = options(args)?;
+    let path: PathBuf = take(&mut options, "--config", None)?;
+    let engine: Engine = take(&mut options, "--engine", None)?;
+    let ranks: u64 = take(&mut options, "--ranks", Some(1))?;
+    let grid = options.remove("--grid").map(|n| n.parse::<usize>()).transpose()?;
+    let p_ext = match options.remove("--p-ext") {
+        Some(p_ext) if !p_ext.is_empty() => Some(parse_p_ext(&p_ext)?),
+        _ => None,
+    };
+    let against = options.remove("--against").map(PathBuf::from);
+    if let Some(unknown) = options.keys().next() {
+        return Err(format!("unknown option {unknown}").into());
+    }
+    check(&path, engine, &Submission { ranks, grid, p_ext, against: against.as_deref() })?;
+    println!("config ok: {}", path.display());
     Ok(())
 }
 
@@ -895,7 +893,7 @@ fn run_gpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     let mut options = options(args)?;
     let table_path: PathBuf = take(&mut options, "--table", None)?;
     let mut config: DiagConfig = match options.remove("--config") {
-        Some(path) => serde_json::from_slice(&std::fs::read(path)?)?,
+        Some(path) => rmc_ab_initio::diag_config::load(path)?,
         None => DiagConfig::default(),
     };
     // 0 = keep the config's chain count (lets wrappers always pass the flag).
@@ -909,13 +907,11 @@ fn run_gpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     // A first-class override like --chains: the config the engine runs — and
     // the checkpoint records, and same_trajectory pins across legs — is the
     // post-override one; no patched temp config anywhere.
-    let p_ext_given = match options.remove("--p-ext") {
-        Some(p_ext) if !p_ext.is_empty() => {
-            config.p_ext = parse_p_ext(&p_ext)?;
-            true
-        }
-        _ => false,
-    };
+    if let Some(p_ext) = options.remove("--p-ext")
+        && !p_ext.is_empty()
+    {
+        config.p_ext = parse_p_ext(&p_ext)?;
+    }
     let rank: u64 = take(&mut options, "--rank", Some(0))?;
     let lanes: u32 = take(&mut options, "--lanes", Some(DEFAULT_LANES))?;
     let max_order_gpu: usize = take(&mut options, "--max-order-gpu", Some(DEFAULT_MAX_ORDER_GPU))?;
@@ -929,21 +925,6 @@ fn run_gpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         return Err(format!("unknown option {unknown}").into());
     }
 
-    // Metadata-only mode — see the run-cpu twin of this block. Returns before
-    // any device work, so it runs fine on a node without a GPU.
-    if config.max_steps == 0 {
-        let head = VertexTable::load_head(&table_path)?;
-        return write_run_metadata(
-            &out_dir,
-            rank,
-            "gpu",
-            &table_path,
-            head.grid_n,
-            head.s.len(),
-            p_ext_given.then_some(config.p_ext),
-        );
-    }
-
     let table = Arc::new(VertexTable::load(&table_path)?);
     write_run_metadata(
         &out_dir,
@@ -952,7 +933,7 @@ fn run_gpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         &table_path,
         table.grid_n,
         table.s.len(),
-        Some(config.p_ext),
+        config.p_ext,
     )?;
     let model = Arc::new(AbInitioModel::new(table));
     let chain_offset = rank * config.chains;
@@ -1038,9 +1019,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some("table") => table_command(args)?,
         Some("table-merge") => table_merge_command(args)?,
-        Some("run") => table_run_command(args)?,
         Some("run-cpu") => run_cpu_command(args)?,
         Some("run-flat") => run_flat_command(args)?,
+        Some("check-config") => check_config_command(args)?,
         Some("run-gpu") => run_gpu_command(args)?,
         Some("merge") => merge_command(args)?,
         Some("export") => export_command(args)?,
@@ -1099,11 +1080,7 @@ fn export_command(mut args: impl Iterator<Item = String>) -> BoxResult<()> {
     let config = &dumps[0].config;
     let n_batches = config.n_batches as u64;
     let num_bins = config.num_bins;
-    // TODO(statistics-persistence phase 4): use shared first_fit_bin helper
-    // from rmc:diagmc::measure once it exists; this is summarize's definition.
-    let bin_width = config.max_tau / num_bins as f64;
-    let first_fit_bin =
-        (0..num_bins).take_while(|&bin| (bin as f64 + 0.5) * bin_width < config.tau_fit).count();
+    let first_fit_bin = rmc_diagmc::first_fit_bin(num_bins, config.max_tau, config.tau_fit);
     let (mut rank, mut leg, mut chain, mut batch) = (vec![], vec![], vec![], vec![]);
     let (mut count, mut zeroth, mut order_sum) = (vec![], vec![], vec![]);
     let (mut phase_sum, mut hist, mut eloc_hist) = (vec![], vec![], vec![]);
@@ -1124,7 +1101,7 @@ fn export_command(mut args: impl Iterator<Item = String>) -> BoxResult<()> {
         for (i, b) in batches.iter().enumerate() {
             let i = i as u64;
             rank.push(dump.rank);
-            leg.push(dump.rank);
+            leg.push(dump.leg);
             chain.push(dump.rank * dump.chains + i / n_batches);
             batch.push(i % n_batches);
             count.push(b.count);
@@ -1133,7 +1110,7 @@ fn export_command(mut args: impl Iterator<Item = String>) -> BoxResult<()> {
             phase_sum.extend([b.phase_sum.re, b.phase_sum.im]);
             if !b.hist.is_empty() && b.hist.len() != num_bins {
                 return Err(format!(
-                    "rank {} batch {i}: {} bins, confiig says {num_bins}",
+                    "rank {} batch {i}: {} bins, config says {num_bins}",
                     dump.rank,
                     b.hist.len()
                 )

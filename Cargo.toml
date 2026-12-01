@@ -26,9 +26,12 @@ cubecl = { version = "=0.10.0", default-features = false, features = ["std", "st
 # The IronMC framework, from a sibling checkout (../ironmc). build.rs records
 # that checkout's commit next to this repo's, so binaries stay traceable.
 rmc-core = { path = "../ironmc/crates/rmc-core", features = ["serde"] }
-rmc-diagmc = { path = "../ironmc/crates/rmc-diagmc" }
+rmc-diagmc = { path = "../ironmc/crates/rmc-diagmc", features = ["hdf5"] }
 rmc-frohlich = { path = "../ironmc/crates/apps/rmc-frohlich" }
 hdf5-pure = "=0.47.0"
+# YAML run configs (comments allowed). Deserialize only: every machine-written
+# artifact stays JSON.
+serde-saphyr = { version = "2.2", default-features = false, features = ["deserialize"] }
 
 [features]
 default = []

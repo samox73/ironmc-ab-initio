@@ -3,6 +3,7 @@
 export const ROOT = (path self | path dirname --num-levels 3)
 export const DATASET = ($ROOT | path join datasets LiF)
 export const CONFIGS = ($ROOT | path join configs)
+export const CALCS = ($ROOT | path join calcs)
 # Every gpu-cuda cargo invocation builds into its own target dir. Cargo keeps
 # ONE uplifted binary per target dir (target/release/rmc-ab-initio), so a
 # gpu-cuda `cargo run` and a no-feature one sharing `target/` swap that file
@@ -15,16 +16,15 @@ export def table-path [grid: int, rank: int = 800, precision: string = "f32"] {
     $DATASET | path join $"table-n($grid)-r($rank)-($precision).rmcvtab"
 }
 
-# One summary row per results/merged.json found at or below each run dir/glob
-# (the engine behind `ironmc results` and `ironmc ladder fit <runs>`).
-# grid comes from the sibling run-metadata.json (written by the binary; for
-# runs predating it, regenerate with the metadata-only config — see
-# configs/README.md); null when the file is missing.
-export def run-results [
-    ...runs: string   # run dirs or globs (*, **, {a,b}), relative to repo root; default: all under runs/
-] {
-    let patterns = if ($runs | is-empty) { ["runs"] } else { $runs }
+# One summary row per merged.json found at or below each argument (the engine
+# behind `ironmc results` and `ironmc ladder fit`). An argument is a
+# calculation id (guards.n40-free), or a dir or glob (*, **, {a,b}) relative to
+# the repo root; default: every calculation. grid comes from the sibling
+# run-metadata.json (written by the binary); null when that file is missing.
+export def run-results [...runs: string] {
+    let patterns = if ($runs | is-empty) { ["calcs"] } else { $runs }
     let files = $patterns | each {|p|
+        let p = if ($p | str contains "/") { $p } else { ["calcs"] | append ($p | split row ".") | str join "/" }
         # wax's ** needs ≥1 path segment and rejects an adjacent **/**, so strip a
         # trailing ** and re-append the deep-find tail ourselves.
         let base = ($p | str trim --right --char '/' | str replace --regex '\*\*$' '' | str trim --right --char '/')
@@ -35,7 +35,7 @@ export def run-results [
         let r = (open $f)
         let meta = ($f | path dirname | path join run-metadata.json)
         {
-            run: ($f | path dirname | path dirname | str replace $"($ROOT | path join runs)/" "")
+            run: ($f | path dirname | path relative-to $ROOT | str replace "/results" "")
             grid: (if ($meta | path exists) { open $meta | get -o grid } else { null })
             e0: $r.e0_thermo.mean
             e0_err: $r.e0_thermo.stderr
@@ -50,11 +50,11 @@ export def run-results [
     } | sort-by run
 }
 
-# Existing run dirs (relative to the repo root) for `--out-dir: string@run-dirs`
-# completion — resume, merge, and annotation targets. New run names are typed
-# freely; jobs/ internals are noise, not targets.
+# Existing results dirs (relative to the repo root) for `--out-dir:
+# string@run-dirs` completion — resume, merge, and export targets.
 export def run-dirs [] {
-    glob --no-file ($ROOT | path join runs **) --exclude [**/jobs **/jobs/**]
+    [calcs runs] | each {|tree| glob --no-file ($ROOT | path join $tree "**" results) }
+        | flatten
         | each {|d| $d | path relative-to $ROOT }
         | sort
 }
@@ -71,9 +71,30 @@ export def run-dumps [dir: string] {
     {dir: $dir, dumps: $dumps}
 }
 
-# Config names from the rmc-ab-initio configs dir, for `--config: string@config-names`.
+# Config template names from configs/, for `--config: string@config-names`.
 export def config-names [] {
     ls $CONFIGS | get name | path basename
-        | where {|file| $file | str ends-with ".json" }
-        | each {|file| $file | str replace ".json" "" }
+        | where {|file| $file | str ends-with ".yaml" }
+        | each {|file| $file | str replace ".yaml" "" }
+}
+
+# A config given as a path or as a template name (configs/<name>.yaml under
+# `root`) → its absolute path.
+export def config-path [config: string, root: string = $ROOT] {
+    if ($config | path exists) { return ($config | path expand) }
+    let template = ($root | path join configs $"($config).yaml")
+    if ($template | path exists) { return $template }
+    error make {msg: $"no config ($config): neither a file nor a template in ($root | path join configs) — see `ironmc configs list`"}
+}
+
+# The config a run target runs with. Inside a job the submission's snapshot
+# ($IRONMC_CONFIG, exported only in a calculation's jobs) always wins, so what runs
+# is what was checked and recorded at submission; otherwise --config, then
+# ./config.yaml. Call it before any `cd`: relative paths are the caller's.
+export def resolve-config [config?: string] {
+    if ($env.IRONMC_CONFIG? | is-not-empty) { return $env.IRONMC_CONFIG }
+    if $config != null { return (config-path $config) }
+    let local = ("config.yaml" | path expand)
+    if ($local | path exists) { return $local }
+    error make {msg: "no config: pass --config <template|path>, or run from a directory holding config.yaml"}
 }

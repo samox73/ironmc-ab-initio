@@ -1,10 +1,18 @@
 # Run configs (LiF)
 
-Production DiagConfigs are named `lif-<engine>[-tauN].json`: `lif-slotmap` (CPU, `cpu run`), `lif-flat` (batched CPU parity engine, kept identical to slotmap), `lif-gpu` (`gpu run`), `lif-gpu-smoke` (short scaling probe). No τ suffix means the production default max_tau = 240 eV⁻¹ (≈ FEP-DMC's effective 1/k_BT at 50 K); `-tau60`/`-tau120` variants keep the shorter windows for guards and comparisons. `ironmc configs list` tabulates the knobs side by side.
+The `.yaml` files are the DiagConfig templates, one per engine: `lif-slotmap` (CPU, `cpu run`), `lif-flat` (batched CPU parity engine, `cpu flat`; kept identical to `lif-slotmap` for a 1:1 engine comparison) and `lif-gpu` (`gpu run`). All three are the production setting max_tau = 240 eV⁻¹ (≈ FEP-DMC's effective 1/k_BT at 50 K) with tau_fit = max_tau / 2. `ironmc configs list` tabulates the knobs side by side.
 
-Guard configs: `lif-slotmap-tau480` (τ-convergence guard for the τ240 ladder; max_order 512 for the ~2× larger order, warmup 1.6M because the slotmap warmup is **not** deadline-guarded and must finish inside the first 10-minute devel leg) and `lif-slotmap-free` (free-τ twin of `lif-slotmap` at 40³: μ = −0.3305 eV ≈ 5 meV below E₀(40³), 24 bins of 10 eV⁻¹, used to compare the binned E_loc(τ) curve with the fixed-τ τ60/τ240 points; μ must be re-tuned for any other grid).
+A calculation copies a template and changes it in its own directory: `ironmc calc new <id> --config <template> [--set {max_tau: 60.0, tau_fit: 30.0}]` writes `calcs/<id path>/config.yaml`. Variants therefore live with the calculation that uses them, not here. See [`docs/calculations.md`](../docs/calculations.md).
 
-`metadata-only.json` is not a run config: `max_steps: 0` (invalid as a sampling schedule) switches the run-* subcommands into metadata-only mode — write `run-metadata.json` for an existing run dir and exit, reading only the table head, never touching dumps. Every other field in it is a placeholder; that is harmless because run-metadata.json records only what no other run artifact stores (table grid/rank/filename and the engine) — the config and code provenance live in the checkpoint, the job dir's config copy, and the per-leg result JSONs. Use it to annotate runs that predate the binary writing metadata, e.g. `ironmc cpu run 40 --config metadata-only --out-dir runs/e0-fit/tau60/n40/results`.
+Configs are YAML, so they can carry comments. Unknown keys are an error. `rmc-ab-initio check-config --config <file> --engine cpu|flat|gpu` says whether a config would be accepted; every submission runs it before queueing and `ironmc calc check <id>` runs it on demand.
+
+Things to change together when deriving a variant:
+
+- Shorter or longer τ: set `max_tau` and `tau_fit` (half of it), and scale `warmup_steps` with τ. The slotmap warmup is not deadline-guarded and must finish inside the first 10-minute devel leg.
+- Free-τ runs (`fixed_tau: false`): `mu` must sit a few meV below E₀ of that grid and be re-tuned for every other grid.
+- Larger τ raises the mean diagram order; raise `max_order` with it.
+
+The two `.json` files are a different config type (the Fröhlich-engine validation stages below).
 
 # Run configs (LiF)
 

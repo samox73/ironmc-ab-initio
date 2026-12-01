@@ -1,0 +1,16 @@
+title: τ480 guard at 120³
+status: open
+question: Is the τ240 Γ energy at 120³ converged in τ (doubling scan, last step)?
+run: ironmc cpu run 120
+slurm:
+  partition: zen3_0512
+  devel: true
+  ranks: 5
+blocked_by: []
+opened_at: 2026-11-24T10:33:53+01:00
+closed_at: null
+outcome: null
+notes:
+- noted_at: 2026-12-01T16:25:31+01:00
+  text: earlier legs are in runs/guards/n120-tau480/; move its jobs/ and results/ into calcs/guards/n120-tau480/ before continuing
+derived_from: null

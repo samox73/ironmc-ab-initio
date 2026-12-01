@@ -1,0 +1,21 @@
+title: Diagnostics run 20³ τ240 Γ
+status: open
+question: 'Presentation: warmup length and error-bar honesty from the per-chain diagnostics at the cheapest grid. Then, with 4× the measured steps: Does the blocking plateau of E0 exist, and does it agree with the chain jackknife?'
+run: ironmc gpu run 20
+slurm:
+  partition: zen3_0512_a100x2
+  devel: true
+  ranks: 2
+  rounds: 8
+blocked_by: []
+opened_at: 2026-11-24T10:33:53+01:00
+closed_at: null
+outcome: null
+notes:
+- noted_at: 2026-11-26T11:55:14+01:00
+  text: 'at max_steps 1e6: E0 = -0.25134 +- 0.00009 eV; E0 stationary within 0.2 meV after the configured warmup, order and sign still drifting; no blocking plateau at 1e5 measured cycles'
+- noted_at: 2026-11-26T14:42:50+01:00
+  text: max_steps raised to 4e6 (same trajectory) to look for the blocking plateau
+- noted_at: 2026-12-01T16:25:31+01:00
+  text: earlier legs are in runs/diagnostics/n20-tau240/; move its jobs/ and results/ into calcs/diagnostics/n20-tau240/ before continuing
+derived_from: null

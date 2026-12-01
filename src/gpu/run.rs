@@ -23,6 +23,10 @@ use crate::model_abinitio::AbInitioModel;
 /// Cycles per kernel launch: bounds the device sample buffer to
 /// `chains · CYCLES_PER_LAUNCH · 36 B` and sets the host sync cadence.
 pub const CYCLES_PER_LAUNCH: u64 = 256;
+/// Chains (lowest local indices) that carry per-chain diagnostics.
+// ponytail: fixed cap bounds host memory and file size at ~10⁵ device chains;
+// make it a CLI option if the diagnosed subset ever needs to grow.
+const DIAGNOSTIC_CHAINS: usize = 1024;
 /// Production cube width (one warp per chain). CPU-runtime parity uses 1.
 pub const DEFAULT_LANES: u32 = 32;
 
@@ -331,20 +335,7 @@ pub fn run_device<R: Runtime>(
         leg_cycles,
     } = opts;
     assert!(cycles_per_launch > 0);
-    if cfg.chains == 0 {
-        return Err(RmcError::InvalidArgument(
-            "device runs must pin `chains` explicitly".to_string(),
-        ));
-    }
-    if cfg.max_steps == 0 || cfg.steps_per_cycle == 0 || cfg.n_batches < 1 {
-        return Err(RmcError::InvalidArgument("invalid DiagConfig".to_string()));
-    }
-    if cfg.max_steps % cfg.steps_per_cycle != 0 {
-        return Err(RmcError::InvalidArgument(format!(
-            "max_steps ({}) must be a multiple of steps_per_cycle ({})",
-            cfg.max_steps, cfg.steps_per_cycle
-        )));
-    }
+    crate::flat::batched::validate_batched(cfg)?;
     let n_chains = cfg.chains as usize;
     let steps_per_cycle = cfg.steps_per_cycle;
     let expected_samples = cfg.max_steps.div_ceil(steps_per_cycle) as usize;
@@ -386,14 +377,20 @@ pub fn run_device<R: Runtime>(
     log::info!("gpu: upload {:.3} s", t0.elapsed().as_secs_f64());
 
     let mut measurements: Vec<DiagMeasurement> = (0..n_chains)
-        .map(|_| {
-            DiagMeasurement::new(
+        .map(|local| {
+            let measurement = DiagMeasurement::new(
                 model.clone() as Arc<dyn Model>,
                 cfg.num_bins,
                 cfg.n_batches,
                 expected_samples,
                 cfg.max_tau,
-            )
+                cfg.tau_fit,
+            );
+            if local < DIAGNOSTIC_CHAINS {
+                measurement.with_diagnostics(chain_offset + local as u64)
+            } else {
+                measurement
+            }
         })
         .collect();
     let names: &[&str] = if cfg.fixed_tau {
@@ -464,6 +461,17 @@ pub fn run_device<R: Runtime>(
         let t = std::time::Instant::now();
         for cycle in 0..n_cycles as usize {
             if cycle_start + (cycle as u64) < warmup_cycles {
+                for (chain, measurement) in
+                    measurements.iter_mut().enumerate().take(DIAGNOSTIC_CHAINS)
+                {
+                    let i = cycle * n_chains + chain;
+                    measurement.measure_warmup_sample(
+                        segment.tau[i],
+                        segment.order[i] as usize,
+                        Complex64::new(segment.phase_re[i], segment.phase_im[i]),
+                        segment.eloc[i],
+                    );
+                }
                 continue;
             }
             measured_steps_per_chain += steps_per_cycle;
@@ -527,6 +535,7 @@ pub fn run_device<R: Runtime>(
         update_stats,
         chains,
         steps_done,
+        cycle_start: cycle_start0,
         cycles_done: cycle_start,
         step_secs,
         replay_secs,

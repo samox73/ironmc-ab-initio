@@ -1,0 +1,9 @@
+[project]
+name = "ironmc-ab-initio-notebooks"
+version = "0"
+description = "Python environment for notebooks/"
+requires-python = ">=3.12"
+dependencies = ["numpy", "scipy", "matplotlib", "h5py", "arviz", "jupyterlab", "ipykernel"]
+
+[tool.uv]
+package = false

@@ -1,43 +1,44 @@
 # CPU (slotmap engine, rayon) targets — the fast CPU production path and the
 # CPU twin of `gpu run`.
 #
-#   ironmc cpu run 20 --out-dir runs/cpu/n20-prod             # direct, local
-#   ironmc slurm submit { ironmc cpu run 50 } --partition zen3_0512 --devel --ranks 5 --out-dir runs/e0-fit/n50
+#   ironmc cpu run 20 --config lif-slotmap --out-dir scratch/n20        # direct, local
+#   ironmc calc new e0-fit.n50 --config lif-slotmap --run "ironmc cpu run 50" --devel --ranks 5
 #
-# Same RankDump/Checkpoint/merge machinery as `gpu run`: resubmitting with the
+# Same RankDump/Checkpoint/merge machinery as `gpu run`: running again into the
 # same --out-dir resumes the run bit-identically, and independent --rank ranks
 # across nodes merge offline. This uses the slotmap engine (O(1) diagram updates,
 # ~20× the per-core throughput of the batched `FlatDiagram` engine). The batched
 # engine remains available as the `run-flat` subcommand — the GPU-parity
 # reference — but is not exposed here.
 
-use common.nu [ROOT config-names run-dirs run-dumps]
+use common.nu [ROOT config-names resolve-config run-dirs run-dumps]
 
 # CPU run of a DiagConfig on this node's cores; writes a RankDump + Checkpoint
-# into --out-dir for resume and `merge`. `config` may be a path or a name from
-# configs (e.g. lif-slotmap). lif-slotmap and
-# lif-flat are kept identical for a clean 1:1 engine comparison.
+# into --out-dir for resume and `merge`. The config is the job's snapshot
+# ($IRONMC_CONFIG) inside a job, else --config (a path or a template name from
+# configs/, e.g. lif-slotmap), else ./config.yaml. lif-slotmap and lif-flat are
+# kept identical for a clean 1:1 engine comparison.
 export def run [
     grid: int = 20                # table grid n → datasets/LiF/table-n{n}-r{rank}-f32.rmcvtab
-    --config: string@config-names = "lif-slotmap"
+    --config: string@config-names # template name or path; default ./config.yaml
     --rank: int                   # chain-offset rank; defaults to $SLURM_PROCID (multi-rank srun)
-    --chains: int = 0             # override the config's chain count (0 = keep config; must be pinned for multi-rank)
     --rank-table: int = 800       # table rank in the artifact filename
     --p-ext: list<float>          # external momentum in fractional coords, e.g. [0.5 0.0 0.5] = X;
                                   # must be a grid point. Overrides the config's p_ext and becomes
                                   # part of the run's config — resubmit legs with the same value
-    --out-dir: string@run-dirs    # run directory (e.g. runs/cpu/n50-prod): holds dumps +
-                                  # checkpoints; resubmitting with the same dir resumes the run
-                                  # (bit-identical to an uninterrupted one). Defaults to
-                                  # $IRONMC_OUT_DIR (set by `slurm submit --out-dir`); REQUIRED otherwise.
+    --out-dir: string@run-dirs    # run directory: holds dumps + checkpoints; running again
+                                  # with the same dir resumes the run (bit-identical to an
+                                  # uninterrupted one). Defaults to $IRONMC_OUT_DIR (a
+                                  # calculation's results dir, set in its jobs); REQUIRED otherwise.
 ] {
     let out_dir = ($out_dir | default $env.IRONMC_OUT_DIR?)
     if $out_dir == null {
-        error make {msg: "every run must be named: pass --out-dir runs/cpu/<run-name> (or submit via `slurm submit --out-dir`)"}
+        error make {msg: "every run needs a directory: pass --out-dir <dir>, or run it as a calculation (`ironmc calc start`)"}
     }
+    let config_path = (resolve-config $config)
     cd $ROOT
-    # Code runs from $ROOT (a pinned worktree under `slurm submit
-    # --commit-hash`); data — tables, run dirs — always lives in the main
+    # Code runs from $ROOT (a pinned worktree when the submission sets
+    # commit_hash); data — tables, run dirs — always lives in the main
     # repo, which pinned jobs pass via $IRONMC_DATA_ROOT.
     let data_root = ($env.IRONMC_DATA_ROOT? | default ($ROOT | path expand))
     let rank = ($rank | default ($env.SLURM_PROCID? | default 0 | into int))
@@ -47,13 +48,8 @@ export def run [
     } else {
         $data_root | path join $out_dir
     }
-    let config_path = if ($config | path exists) {
-        $config
-    } else {
-        $ROOT | path join configs $"($config).json"
-    }
     (cargo run --release -p rmc-ab-initio --
-        run-cpu --table $table --config $config_path --rank $rank --chains $chains
+        run-cpu --table $table --config $config_path --rank $rank
         --p-ext ($p_ext | default [] | str join ",")
         --out-dir $out_dir)
 }
@@ -64,19 +60,19 @@ export def run [
 # (not interchangeable with `cpu run`'s — use a separate --out-dir).
 export def flat [
     grid: int = 20                # table grid n → datasets/LiF/table-n{n}-r{rank}-f32.rmcvtab
-    --config: string@config-names = "lif-flat"
+    --config: string@config-names # template name or path; default ./config.yaml
     --rank: int                   # chain-offset rank; defaults to $SLURM_PROCID
-    --chains: int = 0             # override the config's chain count (0 = keep config)
     --rank-table: int = 800       # table rank in the artifact filename
     --max-order-gpu: int = 256    # FlatDiagram capacity = 2·N+2
     --leg-cycles: int = 0         # cap this leg at N cycles (0 = run to completion/deadline)
     --out-dir: string@run-dirs    # run directory (holds dumps + a batched checkpoint); defaults
-                                  # to $IRONMC_OUT_DIR (set by `slurm submit --out-dir`)
+                                  # to $IRONMC_OUT_DIR (a calculation's results dir, set in its jobs)
 ] {
     let out_dir = ($out_dir | default $env.IRONMC_OUT_DIR?)
     if $out_dir == null {
-        error make {msg: "every run must be named: pass --out-dir runs/cpu/<run-name> (or submit via `slurm submit --out-dir`)"}
+        error make {msg: "every run needs a directory: pass --out-dir <dir>, or run it as a calculation (`ironmc calc start`)"}
     }
+    let config_path = (resolve-config $config)
     cd $ROOT
     let data_root = ($env.IRONMC_DATA_ROOT? | default ($ROOT | path expand))
     let rank = ($rank | default ($env.SLURM_PROCID? | default 0 | into int))
@@ -86,13 +82,8 @@ export def flat [
     } else {
         $data_root | path join $out_dir
     }
-    let config_path = if ($config | path exists) {
-        $config
-    } else {
-        $ROOT | path join configs $"($config).json"
-    }
     (cargo run --release -p rmc-ab-initio --
-        run-flat --table $table --config $config_path --rank $rank --chains $chains
+        run-flat --table $table --config $config_path --rank $rank
          --max-order-gpu $max_order_gpu
         --leg-cycles $leg_cycles --out-dir $out_dir)
 }
@@ -101,7 +92,7 @@ export def flat [
 # engine-agnostic (CPU and GPU dumps share the format). The cumulative
 # statistics of a checkpointed/multi-rank run.
 export def merge [
-    dir: string@run-dirs          # e.g. runs/cpu/n50-prod
+    dir: string@run-dirs          # e.g. calcs/e0-fit/n50/results
     --out: string                 # merged report path (default <dir>/merged.json)
 ] {
     cd $ROOT
@@ -113,7 +104,7 @@ export def merge [
 # Export every RankDump in a run dir to one HDF5 file of raw batches (row = one
 # batch), the input of notebooks/statistics.ipynb. Same dir resolution as merge.
 export def export-h5 [
-    dir: string@run-dirs          # e.g. runs/cpu/n50-prod
+    dir: string@run-dirs          # e.g. calcs/e0-fit/n50/results
     --out: string                 # HDF5 path (default <dir>/batches.h5)
 ] {
     cd $ROOT

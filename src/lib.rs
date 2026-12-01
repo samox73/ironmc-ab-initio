@@ -6,6 +6,7 @@
 //! vertex by reweighting the acceptance. patt126's `IO.py` is a reference only.
 
 pub mod config;
+pub mod diag_config;
 pub mod dump;
 pub mod epb;
 pub mod eph_svd;

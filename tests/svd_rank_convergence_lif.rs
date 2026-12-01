@@ -2,7 +2,7 @@
 //! production actually turns: the global rank budget of
 //! [`EphSvd::truncate_global`], measured against the untruncated reference.
 //!
-//! Measured LiF picture (journal.md, 2026-09-03 "gate recalibration" entry):
+//! Measured LiF picture (docs/journal.md, 2026-09-03 "gate recalibration" entry):
 //! the global-budget error at k=Γ is NON-monotonic with ~±10 meV swings up to
 //! total ~600 (σ-ordering is a poor importance ordering for a single k-row),
 //! reaching ~1.4 meV at 800 of 1600. Total 300 carries ~7 meV systematic —
