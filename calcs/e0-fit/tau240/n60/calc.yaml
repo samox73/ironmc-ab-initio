@@ -1,0 +1,14 @@
+title: E₀ ladder 60³ τ240
+status: open
+question: E₀(n) at τ = 240 for the 1/n → 0 extrapolation.
+run: ironmc cpu run 60
+slurm:
+  partition: zen3_0512
+  devel: true
+  ranks: 5
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-01T16:25:31+01:00
+closed_at: null
+outcome: null
+notes: []

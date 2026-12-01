@@ -7,16 +7,11 @@ use rmc_ab_initio::vertex_direct::DirectVertex;
 use std::path::PathBuf;
 
 fn lif(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("datasets/LiF")
-        .join(rel)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("datasets/LiF").join(rel)
 }
 
 fn max_diff(a: &[Complex64], b: &[Complex64]) -> f64 {
-    a.iter()
-        .zip(b)
-        .map(|(x, y)| (x - y).norm())
-        .fold(0.0, f64::max)
+    a.iter().zip(b).map(|(x, y)| (x - y).norm()).fold(0.0, f64::max)
 }
 
 #[test]
@@ -51,10 +46,6 @@ fn full_k_direct_matches_gamma_oracles() {
 
     let overlap: Complex64 = uq.iter().zip(&gamma.u_cbm).map(|(a, b)| a.conj() * b).sum();
     let long = g_long_cart(&crystal, &epw, q);
-    let expected: Vec<_> = short
-        .iter()
-        .zip(long)
-        .map(|(s, l)| s + overlap * l)
-        .collect();
+    let expected: Vec<_> = short.iter().zip(long).map(|(s, l)| s + overlap * l).collect();
     assert!(max_diff(&direct.full_cart(Vector3::zeros(), q), &expected) < 1e-8);
 }

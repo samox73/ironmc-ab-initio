@@ -96,10 +96,7 @@ impl Reweight {
     pub fn radial(q: Vec<f64>, r: Vec<f64>) -> Self {
         assert_eq!(q.len(), r.len());
         assert!(!q.is_empty());
-        assert!(
-            q.windows(2).all(|w| w[0] <= w[1]),
-            "radial |q| nodes must be sorted"
-        );
+        assert!(q.windows(2).all(|w| w[0] <= w[1]), "radial |q| nodes must be sorted");
         Reweight(Arc::new(Kind::Radial { q, r }))
     }
 
@@ -177,10 +174,8 @@ pub fn radial_from_model(
     rows.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
     let plateau = rows[0].2;
 
-    let (mut q_nodes, mut r_nodes) = (
-        Vec::with_capacity(rows.len()),
-        Vec::with_capacity(rows.len()),
-    );
+    let (mut q_nodes, mut r_nodes) =
+        (Vec::with_capacity(rows.len()), Vec::with_capacity(rows.len()));
     for (qabs, _g2, g2q2) in rows {
         let alpha_eff = alpha_lif * g2q2 / plateau;
         let q_frohlich = qabs * k_per_frac * r_p;
@@ -196,15 +191,9 @@ mod tests {
 
     #[test]
     fn identity_and_constant() {
-        assert_eq!(
-            Reweight::identity().factor(Vector3::new(0.3, 0.4, 0.0)),
-            1.0
-        );
+        assert_eq!(Reweight::identity().factor(Vector3::new(0.3, 0.4, 0.0)), 1.0);
         assert!(Reweight::identity().is_identity());
-        assert_eq!(
-            Reweight::constant(2.5).factor(Vector3::new(9.0, 0.0, 0.0)),
-            2.5
-        );
+        assert_eq!(Reweight::constant(2.5).factor(Vector3::new(9.0, 0.0, 0.0)), 2.5);
     }
 
     #[test]
@@ -219,12 +208,7 @@ mod tests {
     #[test]
     fn lif_alpha_is_about_five() {
         // LiF: ε∞≈2.04, ε0≈9.0, ω_LO≈77 meV, m*≈0.9 m_e → α≈4.8 (plan: α≈5).
-        let m = Material {
-            eps_inf: 2.04,
-            eps_zero: 9.0,
-            omega_lo_mev: 77.0,
-            mass_eff: 0.9,
-        };
+        let m = Material { eps_inf: 2.04, eps_zero: 9.0, omega_lo_mev: 77.0, mass_eff: 0.9 };
         let a = m.frohlich_alpha();
         assert!((4.0..6.0).contains(&a), "α_LiF = {a}");
     }
@@ -233,15 +217,9 @@ mod tests {
     fn synthetic_frohlich_tensor_gives_flat_alpha() {
         // A pure 1/q² model (g² = C/q_frac²) must yield α_eff ≡ α_LiF, so with
         // α_engine = α_LiF the radial reweight is ≈ 1 at every node.
-        let m = Material {
-            eps_inf: 2.04,
-            eps_zero: 9.0,
-            omega_lo_mev: 77.0,
-            mass_eff: 0.9,
-        };
-        let q: Vec<Vector3<f64>> = (1..=8)
-            .map(|i| Vector3::new(i as f64 * 0.05, 0.0, 0.0))
-            .collect();
+        let m = Material { eps_inf: 2.04, eps_zero: 9.0, omega_lo_mev: 77.0, mass_eff: 0.9 };
+        let q: Vec<Vector3<f64>> =
+            (1..=8).map(|i| Vector3::new(i as f64 * 0.05, 0.0, 0.0)).collect();
         let g2_lo: Vec<f64> = q.iter().map(|v| 1.0 / (v[0] * v[0])).collect();
         let reduced = ReducedModel {
             q,
@@ -257,10 +235,7 @@ mod tests {
         // Every shell's α_eff should equal α_LiF ⇒ R ≈ 1 at every node.
         if let Kind::Radial { r, .. } = &*rw.0 {
             for &ri in r {
-                assert!(
-                    (ri - 1.0).abs() < 1e-9,
-                    "R = {ri} (expected 1 for 1/q² tensor)"
-                );
+                assert!((ri - 1.0).abs() < 1e-9, "R = {ri} (expected 1 for 1/q² tensor)");
             }
         } else {
             panic!("expected radial");

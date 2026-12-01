@@ -21,9 +21,7 @@ fn to_frac(cry: &Crystal, qc: [f64; 3]) -> Vector3<f64> {
 }
 
 fn lif(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("datasets/LiF")
-        .join(rel)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("datasets/LiF").join(rel)
 }
 
 fn load() -> Option<(EpwData, Crystal, Wigner, GammaModel)> {
@@ -57,22 +55,10 @@ fn reduced_model_physics_and_serde() {
         Vector3::new(0.25, 0.25, 0.25),
     ];
     let m = ReducedModel::build(&gamma, &e, &c, &w, &q);
-    assert!(
-        m.g2_lo.iter().all(|&g| g.is_finite() && g > 0.0),
-        "g² = {:?}",
-        m.g2_lo
-    );
-    assert!(
-        m.g2_lo[0] > m.g2_lo[1],
-        "|g|² should grow toward Γ: {:?}",
-        m.g2_lo
-    );
+    assert!(m.g2_lo.iter().all(|&g| g.is_finite() && g > 0.0), "g² = {:?}", m.g2_lo);
+    assert!(m.g2_lo[0] > m.g2_lo[1], "|g|² should grow toward Γ: {:?}", m.g2_lo);
     // 5× smaller q ⇒ ~25× larger |g|² (1/q²); allow slack for the finite short range.
-    assert!(
-        m.g2_lo[0] / m.g2_lo[1] > 10.0,
-        "weak 1/q² growth: {}",
-        m.g2_lo[0] / m.g2_lo[1]
-    );
+    assert!(m.g2_lo[0] / m.g2_lo[1] > 10.0, "weak 1/q² growth: {}", m.g2_lo[0] / m.g2_lo[1]);
 
     // LO–TO splitting is real and positive; frequencies land in a sane range.
     // Physical ω_TO(Γ) ≈ 8.12 THz (33.6 meV, matches ph.x), ω_LO(Γ) ≈ 18.67 THz.
@@ -82,16 +68,8 @@ fn reduced_model_physics_and_serde() {
         m.omega_lo_mev,
         m.omega_to_mev
     );
-    assert!(
-        (25.0..45.0).contains(&m.omega_to_mev),
-        "ω_TO = {} meV",
-        m.omega_to_mev
-    );
-    assert!(
-        (60.0..95.0).contains(&m.omega_lo_mev),
-        "ω_LO = {} meV",
-        m.omega_lo_mev
-    );
+    assert!((25.0..45.0).contains(&m.omega_to_mev), "ω_TO = {} meV", m.omega_to_mev);
+    assert!((60.0..95.0).contains(&m.omega_lo_mev), "ω_LO = {} meV", m.omega_lo_mev);
     assert!((m.cbm_ev - 9.6143).abs() < 2e-3);
     assert!((m.eps_inf - 2.0437).abs() < 1e-3);
 

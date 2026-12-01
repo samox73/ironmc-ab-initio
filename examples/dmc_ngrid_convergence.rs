@@ -20,9 +20,7 @@ use rmc_core::time;
 use rmc_diagmc::{DiagConfig, run};
 
 fn lif(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("datasets/LiF")
-        .join(rel)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("datasets/LiF").join(rel)
 }
 
 fn load() -> Option<(EpwData, Crystal, Wigner, EpmatWp)> {

@@ -1,0 +1,14 @@
+title: Diagnostics run 80³ τ240 at x4
+status: open
+question: 'Presentation: do warmup and autocorrelation degrade at finite momentum?'
+run: ironmc gpu run 80 --p-ext [0.05 0.0 0.05]
+slurm:
+  partition: zen3_0512_a100x2
+  devel: true
+  ranks: 2
+blocked_by: []
+opened_at: 2026-11-24T10:33:53+01:00
+closed_at: null
+outcome: null
+notes: []
+derived_from: null

@@ -68,12 +68,9 @@ fn build_chain(
 /// merged [`RunOutput`].
 pub fn run(cfg: &AbInitioConfig) -> BoxResult<(AbInitioReport, RunOutput)> {
     let reweight = cfg.build_reweight()?;
-    let runner = Runner::new(
-        SeedSource::new(cfg.run.seed),
-        build_chain(cfg.clone(), reweight),
-    )
-    .chains(cfg.run.chains)
-    .warmup(cfg.run.warmup_params());
+    let runner = Runner::new(SeedSource::new(cfg.run.seed), build_chain(cfg.clone(), reweight))
+        .chains(cfg.run.chains)
+        .warmup(cfg.run.warmup_params());
 
     let start = Instant::now();
     let report = runner.run(cfg.run.simulation_params())?;

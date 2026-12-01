@@ -34,10 +34,8 @@ pub fn hermitian_eig(a: &[Cf], n: usize) -> (Vec<f64>, Vec<Vec<Cf>>) {
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by(|&i, &j| se.eigenvalues[i].partial_cmp(&se.eigenvalues[j]).unwrap());
     let evals = order.iter().map(|&i| se.eigenvalues[i]).collect();
-    let evecs = order
-        .iter()
-        .map(|&i| se.eigenvectors.column(i).iter().copied().collect())
-        .collect();
+    let evecs =
+        order.iter().map(|&i| se.eigenvectors.column(i).iter().copied().collect()).collect();
     (evals, evecs)
 }
 
@@ -111,10 +109,7 @@ fn phonons_from_fc(mut d: Vec<Cf>, cry: &Crystal, n: usize) -> Phonons {
     }
     hermitize(&mut d, n);
     let (w2, evec) = hermitian_eig(&d, n);
-    let omega_thz = w2
-        .iter()
-        .map(|w| w.signum() * w.abs().sqrt() * RY_TO_THZ)
-        .collect();
+    let omega_thz = w2.iter().map(|w| w.signum() * w.abs().sqrt() * RY_TO_THZ).collect();
     Phonons { omega_thz, evec }
 }
 
@@ -263,11 +258,7 @@ impl GammaModel {
         q: Vector3<f64>,
     ) -> (Vec<f64>, Vec<f64>) {
         let ph = interpolate_d(epw, cry, wig, q);
-        let g2 = self
-            .g_branches(q, &ph)
-            .iter()
-            .map(|g| g.norm_sqr())
-            .collect();
+        let g2 = self.g_branches(q, &ph).iter().map(|g| g.norm_sqr()).collect();
         (ph.omega_thz.clone(), g2)
     }
 }
@@ -302,12 +293,7 @@ mod tests {
             }
         }
         for idx in 0..9 {
-            assert!(
-                (r[idx] - a[idx]).norm() < 1e-9,
-                "entry {idx}: {} vs {}",
-                r[idx],
-                a[idx]
-            );
+            assert!((r[idx] - a[idx]).norm() < 1e-9, "entry {idx}: {} vs {}", r[idx], a[idx]);
         }
     }
 
@@ -325,10 +311,7 @@ mod tests {
             u_cbm: vec![Cf::new(1.0, 0.0)],
             gbar_open: vec![vec![vec![Cf::new(2.0, 0.0)]], vec![vec![Cf::new(0.0, 1.0)]]],
         };
-        let ph = Phonons {
-            omega_thz: vec![5.0],
-            evec: vec![vec![Cf::new(1.0, 0.0)]],
-        };
+        let ph = Phonons { omega_thz: vec![5.0], evec: vec![vec![Cf::new(1.0, 0.0)]] };
         // q=1/4 ⇒ phase at R_p=(1,0,0) is e^{iπ/2}=i, so g_cart = 2 + i·i = 1.
         let g = model.g_branches(Vector3::new(0.25, 0.0, 0.0), &ph);
         assert!((g[0] - Cf::new(RY_TO_EV, 0.0)).norm() < 1e-12, "{}", g[0]);

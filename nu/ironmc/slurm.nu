@@ -1,30 +1,37 @@
-# Dispatch ironmc targets as slurm jobs on VSC-5.
+# Slurm on VSC-5: the queue map, job inspection, and the engine that turns a
+# calculation into a batch job.
 #
-#   ironmc slurm targets                               # job catalog
-#   ironmc slurm submit { ironmc ladder run 50 --node } --time 08:00:00 --out-dir runs/ladder/n50
-#   ironmc slurm submit { ironmc gates dmc } --devel --out-dir runs/gates/dmc   # 10-min devel QoS
-#   ironmc slurm submit { ironmc gpu run 20 --config lif-gpu-tau60 } --out-dir runs/gpu/n20
-#   ironmc slurm submit { ironmc cpu run 50 } --devel --ranks 5 --out-dir runs/e0-fit/n50
-#   ironmc slurm submit { ironmc tables build 50 } --dry-run --out-dir runs/tables/n50
-#   ironmc slurm submit { ironmc dispersion point } --array-dirs [x1 x2 l1] --out-dir runs/dispersion/n20-tau60
+#   ironmc slurm targets        # what can be a calculation's `run`
+#   ironmc slurm queue          # your queued/running jobs
+#   ironmc slurm logs --tail    # follow the newest job
+#   ironmc slurm cancel <id>
 #
-# Every job is a named experiment: --out-dir runs/<experiment> is REQUIRED. Its
-# scripts/logs land in <out-dir>/jobs/<stamp>-<name>, results in <out-dir>/results.
+# Jobs are submitted through calculations (`ironmc calc start <id>`, see
+# calc.nu); `submit-text` below is what that calls. A submission of
+# calculation <id> writes its scripts, logs and records to
+# calcs/<id path>/jobs/<stamp>/ and exports $IRONMC_OUT_DIR =
+# calcs/<id path>/results/, where run targets keep their cumulative dumps and
+# checkpoint (submitting again resumes).
 #
-# The job is a closure: inside the braces the full nu toolchain applies —
-# tab completion of commands AND their flags, parse-time flag/type checking.
-# It is serialized via `view source` and replayed inside sbatch, so keep it
-# self-contained: captured variables (`let n = 20; submit { ladder run $n }`)
-# do not exist in-job. Any pipeline works: { ladder sweep --node | ladder fit }.
+# The job body is nu text replayed inside sbatch, so it must be
+# self-contained. Any pipeline works: "ironmc tables shard 80 | ignore".
 #
-# submit prebuilds in release mode before calling sbatch (jobs share $DATA, so
-# compiled artifacts carry over and the job never spends walltime compiling). On
-# GPU partitions it builds only the gpu-cuda feature set, into target-cuda/
-# (common.nu CUDA_TARGET_DIR): gpu-cuda and no-feature builds never share a
-# target dir, so neither can overwrite the other's uplifted binary while jobs
-# on other nodes are exec'ing it. --dry-run skips the build.
+# submit-text prebuilds in release mode before calling sbatch (jobs share
+# $DATA, so compiled artifacts carry over and the job never spends walltime
+# compiling). On GPU partitions it builds only the gpu-cuda feature set, into
+# target-cuda/ (common.nu CUDA_TARGET_DIR): gpu-cuda and no-feature builds never
+# share a target dir, so neither can overwrite the other's uplifted binary while
+# jobs on other nodes are exec'ing it. dry_run skips the build.
+#
+# A run target's config is fixed at submission: the freshly built binary checks
+# it (`check-config`: unknown keys, the engine's rules, the grid, and that it
+# continues the calculation's existing results) BEFORE anything is queued; it
+# is then copied to <jobdir>/config.yaml and that copy exported as
+# $IRONMC_CONFIG, which the run targets take over any --config. So the job runs
+# exactly the config that was checked and recorded, whatever is edited or
+# pulled while it waits in the queue.
 
-use common.nu [ROOT run-dirs]
+use common.nu [ROOT config-path]
 use cuda.nu
 
 # VSC-5 queue map (gitlab.tuwien.ac.at vsc5_queues.md, fetched 2026-09-07).
@@ -38,6 +45,14 @@ export const PARTITIONS = [
 ]
 
 const DEVEL_WALLTIME = "00:10:00"
+
+# A submission's options and their defaults: the record `submit-text` takes,
+# and (minus the per-submission keys) the `slurm:` block of a calc.yaml.
+export const SUBMIT_DEFAULTS = {
+    time: "04:00:00", partition: "zen3_0512", devel: false, cpus: 128, ranks: 1,
+    job_name: null, commit_hash: null, out_dir: null, array_dirs: null,
+    config: null, after: null, chain: false, dry_run: false
+}
 
 # Partition names from the queue map, with their properties as menu hints.
 def partition-completions [] {
@@ -72,32 +87,67 @@ def dispatchable [] {
         | uniq-by name
 }
 
-# Resolve the config file a job body will run with, for provenance: an explicit
-# `--config <name>` in the body, else the target command's `--config` default
-# read from its signature. Returns an existing path (a name maps to
-# configs/<name>.json under `code_root`; a literal path is used as-is) or null
-# when the target takes no config.
-def config-for-body [body: string, code_root: string] {
+# The config a job body names itself: `--config <template|path>` in the body
+# (resolved under `code_root`), or null. The `config` submit option is the
+# other way to give one, and what a calculation's config.yaml arrives as.
+export def config-for-body [body: string, code_root: string] {
     let explicit = ($body | parse --regex '--config\s+(?<c>\S+)' | get -o 0.c)
-    let name = if $explicit != null { $explicit } else {
-        let words = ($body | str replace --regex '^ironmc\s+' '' | split row " " | where {|w| $w != "" })
-        let hits = (dispatchable | where {|cmd|
-            let parts = ($cmd.name | split row " ")
-            ($words | length) >= ($parts | length) and (($words | take ($parts | length)) == $parts)
-        })
-        if ($hits | is-empty) { null } else {
-            $hits | sort-by {|c| $c.name | str length} | last
-                | get params | where parameter_name == "config" | get -o 0.parameter_default
+    if $explicit == null { null } else { config-path $explicit $code_root }
+}
+
+# What a job body runs, as far as the pre-flight config check needs it: the
+# engine whose rules apply, plus the grid and --p-ext when the body states
+# them. null for bodies that are not run targets.
+# ponytail: sniffed from the body text, like `is_run` in submit-text — a new
+# run-like target must be added here too.
+export def run-target [body: string] {
+    let direct = ($body | parse --regex '\b(?<ns>gpu|cpu) (?<cmd>run|flat)\b(?:\s+(?<grid>\d+))?')
+    if ($direct | is-not-empty) {
+        let m = ($direct | first)
+        let p = ($body | parse --regex '--p-ext\s+\[(?<p>[^\]]*)\]' | get -o 0.p)
+        return {
+            engine: (if $m.ns == "gpu" { "gpu" } else if $m.cmd == "flat" { "flat" } else { "cpu" })
+            grid: (if ($m.grid | is-empty) { 20 } else { $m.grid | into int })
+            p_ext: (if $p == null { null } else {
+                $p | split row --regex '[\s,]+' | where {|x| $x != "" } | str join ","
+            })
         }
     }
-    if $name == null { return null }
-    if ($name | path exists) { return $name }
-    let p = ($code_root | path join configs $"($name).json")
-    if ($p | path exists) { $p } else { null }
+    if ($body =~ '\bdispersion point\b') {
+        # Its points are grid points by construction (dispersion.nu `decode`).
+        return {engine: (if ($body =~ '--cpu\b') { "cpu" } else { "gpu" }), grid: null, p_ext: null}
+    }
+    null
+}
+
+# The config a calculation's results were built with: the newest submission's
+# snapshot, once any leg has written a result. null while there are no results
+# (any config may start the calculation — also after submissions that died
+# before their first leg).
+def previous-config [exp_dir: string] {
+    if (glob ($exp_dir | path join results "**" "result-rank*-leg*.json") | is-empty) { return null }
+    glob ($exp_dir | path join jobs "*" submission.json) | sort | reverse
+        | each {|f|
+            let name = (open $f | get -o config)
+            if $name != null { $f | path dirname | path join $name }
+        }
+        | where {|snapshot| $snapshot | path exists }
+        | get -o 0
+}
+
+# The binary's `check-config` arguments for one submission of `target` (a
+# `run-target` record) into the calculation dir `exp_dir` (absolute). Shared by
+# `submit-text` and `calc check`, so both apply the same rule.
+export def check-args [target: record, config: string, ranks: int, exp_dir: string] {
+    let previous = (previous-config $exp_dir)
+    [check-config --config $config --engine $target.engine --ranks $ranks]
+        | append (if $target.grid != null { [--grid $target.grid] } else { [] })
+        | append (if $target.p_ext != null { [--p-ext $target.p_ext] } else { [] })
+        | append (if $previous != null { [--against $previous] } else { [] })
 }
 
 # Every dispatchable target with its arguments and defaults — the catalog of
-# what's worth putting inside a `submit { … }` closure.
+# what can be a calculation's `run`.
 export def targets [] {
     dispatchable | each {|cmd|
         {
@@ -154,13 +204,14 @@ export def history [
 
 def slurm-logdir [] { $env.DATA | path join ironmc slurm }
 
-# Job dirs live in two trees: the legacy flat slurm/<stamp>-*/ and, for named
-# runs, runs/**/jobs/<stamp>-*/ (see `submit --out-dir`). Search both for a
-# job's .out file(s). `filename` is a glob (e.g. job-123.out, *.out).
+# A job's .out file(s): under its calculation, calcs/**/jobs/<stamp>/, or in
+# the archive trees runs/**/jobs/ and slurm/. `filename` is a glob (e.g.
+# job-123.out, *.out).
 def job-log-search [filename: string] {
     [
+        ($ROOT | path join calcs "**" jobs "*" $filename)
+        ($ROOT | path join runs "**" jobs "*" $filename)
         (slurm-logdir | path join "*" $filename)
-        ($env.DATA | path join ironmc runs "**" jobs "*" $filename)
     ] | each {|p| try { ls ($p | into glob) } catch { [] } } | flatten
 }
 
@@ -181,14 +232,14 @@ def stdout-path [job_id: string] {
     }
     let hits = (job-log-search $"job-($job_id).out")
     if ($hits | is-empty) {
-        error make {msg: $"cannot resolve stdout of job ($job_id): not in scontrol, no match under (slurm-logdir) or runs/"}
+        error make {msg: $"cannot resolve stdout of job ($job_id): not in scontrol, no job-($job_id).out under ($ROOT)/calcs, ($ROOT)/runs or (slurm-logdir)"}
     }
     $hits | first | get name
 }
 
-# Completion menu for job ids: `<id>   <name> [<state>]`, newest first; the
-# name/state column is a visual guide — selecting inserts only the id.
-def job-id-completions [] {
+# Completion menu for queued/running job ids: `<id>   <name> [<state>]`, newest
+# first; the name/state column is a visual guide — selecting inserts only the id.
+def queued-job-completions [] {
     if (which squeue | is-empty) { return [] }
     squeue --me --noheader --sort=-V --format "%i\t%j\t%T"
         | lines
@@ -203,11 +254,21 @@ def job-id-completions [] {
         }
 }
 
+# The queue plus the finished jobs of `history` (last 7 days), for `logs`.
+def job-id-completions [] {
+    let finished = (try { history } catch { [] }
+        | each {|j| {value: $j.job_id, description: $"($j.name)  [($j.state)]"} })
+    {
+        options: {sort: false}
+        completions: (queued-job-completions | append $finished)
+    }
+}
+
 # Print a job's stdout log. Defaults to your newest queued/running job (or, with
 # an empty queue, the newest log file). --tail keeps watching (Ctrl-C to stop);
 # it also waits for the file when the job is still pending.
 export def logs [
-    job_id?: string@job-id-completions  # slurm job id; any job, not only `submit`-made ones
+    job_id?: string@job-id-completions  # slurm job id; any job, not only a calculation's
     --tail (-t)             # follow live via tail -F instead of a one-shot cat
     --lines (-n): int = 50  # trailing lines to show when following
 ] {
@@ -217,7 +278,7 @@ export def logs [
     } else {
         let logs = (job-log-search "*.out" | sort-by modified)
         if ($logs | is-empty) {
-            error make {msg: $"no job id given, queue is empty, and no logs under (slurm-logdir) or runs/"}
+            error make {msg: $"no job id given, queue is empty, and no logs under calcs/, runs/ or (slurm-logdir)"}
         }
         $logs | last | get name
     }
@@ -235,7 +296,7 @@ export def logs [
 # Cancel queued/running jobs. Requires explicit ids (no "newest" default —
 # cancelling shouldn't guess); tab completes them from your queue.
 export def cancel [
-    ...job_ids: string@job-id-completions  # one or more job ids
+    ...job_ids: string@queued-job-completions  # one or more job ids
 ] {
     if ($job_ids | is-empty) {
         error make {msg: "no job id given; try `ironmc slurm cancel <tab>`"}
@@ -245,93 +306,90 @@ export def cancel [
     queue
 }
 
-# Submit a job as a slurm batch. Everything inside the closure braces is the
-# job (with native tab completion and parse-time checking); submit's own flags
-# shape the allocation. The closure is serialized as text and replayed in-job,
-# so it must be self-contained — no captured variables.
-export def submit [
-    job: closure               # e.g. { ironmc ladder run 50 --node }
-    --time: string = "04:00:00"    # walltime HH:mm:ss (capped at 10 min with --devel)
-    --partition: string@partition-completions = "zen3_0512"
-    --devel                    # devel QoS: fixed 10-minute walltime
-    --cpus: int = 128          # zen3 nodes have 128 cores
-    --ranks: int = 1           # independent MC ranks (each reads $SLURM_PROCID): GPU partitions pack one per GPU, CPU partitions give each a whole node
-    --job-name: string         # defaults to the job text with dashes
-    --commit-hash: string      # pin the job's code: build in a detached worktree of this
-                               # commit; the job runs that tree's code (data paths stay in the
-                               # main repo via $IRONMC_DATA_ROOT) and removes the worktree when
-                               # it finishes
-    --out-dir: string@run-dirs # REQUIRED experiment dir under runs/ (e.g. runs/e0-fit/n20): this
-                               # submission's scripts/logs land in <out-dir>/jobs/<stamp>-<name>,
-                               # and the job sees $IRONMC_OUT_DIR = <out-dir>/results, which run
-                               # targets take as their --out-dir default (cumulative dumps).
-                               # Resubmit with the same --out-dir to resume the checkpointed run —
-                               # the N submissions that build one result set sit beside it in jobs/.
-    --array-dirs: list<string> # slurm job array: one task per entry, each with its own
-                               # $IRONMC_OUT_DIR = <out-dir>/results/<entry> (checkpoint/resume and
-                               # the end-of-job merge stay per-subdir). The body must be the same
-                               # for every task — anything task-specific is decoded from the subdir.
-    --after: string            # chain behind this job id (--dependency=afterany): starts only when
-                               # that job has fully terminated, so the still-queued guard is skipped —
-                               # this is the sanctioned way to queue resubmission rounds in advance
-    --chain                    # if jobs of this experiment are already queued, chain behind the
-                               # newest of them (auto --after) instead of refusing; no-op when
-                               # nothing clashes. The safe version of "suppress the queued warning".
-    --dry-run                  # print the batch script instead of submitting
+# Submit one job: the body as text, the options as a record (missing keys take
+# $SUBMIT_DEFAULTS). Called by `ironmc calc start`, which checks that the body
+# parses. Option notes:
+#   out_dir     calcs/<id path>: scripts/logs/records go to <out_dir>/jobs/<stamp>/,
+#               and the job sees $IRONMC_OUT_DIR = <out_dir>/results
+#   config      the config a run target runs with (template name or path)
+#   ranks       independent MC ranks (each reads $SLURM_PROCID): GPU partitions
+#               pack one per GPU, CPU partitions give each a whole node
+#   array_dirs  slurm job array: one task per entry, each with its own
+#               $IRONMC_OUT_DIR = <out_dir>/results/<entry>; the body is the same
+#               for every task — anything task-specific is decoded from the subdir
+#   commit_hash pin the job's code: build in a detached worktree of this commit;
+#               the job runs that tree (data paths stay in the main checkout via
+#               $IRONMC_DATA_ROOT) and removes the worktree when it finishes
+#   after       chain behind this job id (--dependency=afterany)
+#   chain       if jobs of this calculation are already queued, chain behind the
+#               newest of them instead of refusing
+#   devel       devel QoS: walltime capped at 10 minutes
+#   dry_run     print the batch script instead of submitting
+export def submit-text [
+    body: string        # e.g. "ironmc cpu run 40"
+    opts: record = {}   # e.g. {out_dir: calcs/guards/n40, devel: true, ranks: 5}
 ] {
-    let body = (view source $job
-        | str trim
-        | str replace --regex '^\{\s*' ''
-        | str replace --regex '\s*\}$' ''
-        | str trim)
-    if ($body | is-empty) {
-        error make {msg: "empty job; try `ironmc slurm submit { ironmc ladder run 20 } --out-dir runs/demo`"}
+    let unknown = ($opts | columns | where {|k| $k not-in ($SUBMIT_DEFAULTS | columns) })
+    if ($unknown | is-not-empty) {
+        error make {msg: $"unknown submit option\(s\): ($unknown | str join ', ') — known: ($SUBMIT_DEFAULTS | columns | str join ', ')"}
     }
-    if ($body | str starts-with "|") {
-        error make {msg: "the job closure must not take parameters — flags go after the braces"}
+    let o = ($SUBMIT_DEFAULTS | merge $opts)
+    let time = $o.time
+    let partition = $o.partition
+    let devel = $o.devel
+    let cpus = $o.cpus
+    let ranks = $o.ranks
+    let job_name = $o.job_name
+    let commit_hash = $o.commit_hash
+    let out_dir = $o.out_dir
+    let array_dirs = $o.array_dirs
+    let config = $o.config
+    let after = $o.after
+    let chain = $o.chain
+    let dry_run = $o.dry_run
+    let body = ($body | str trim)
+    if ($body | is-empty) {
+        error make {msg: "empty job"}
     }
     # job.sh replays the body inside a single-quoted bash string; a ' in the
     # body would end that string early and run the rest as shell.
     if ($body | str contains "'") {
-        error make {msg: "the job closure must not contain single quotes — nu string literals can use double quotes instead"}
+        error make {msg: "the job must not contain single quotes — nu string literals can use double quotes instead"}
     }
     if ($env.DATA? | is-empty) {
         error make {msg: "submit needs $env.DATA (the VSC-5 shared filesystem) — run it on the cluster"}
     }
-    # Table builds derive their run dir from the grid in the body: `submit {
-    # ironmc tables shard 80 }` (also merge-shards / build / reference) targets
-    # runs/tables/n80, so a grid's shard and merge jobs share one dir and the
-    # merge finds the shards. An explicit --out-dir always wins.
-    let out_dir = if $out_dir != null { $out_dir } else {
-        let m = ($body | parse --regex 'tables\s+(?:merge-shards|shard|build|reference)\s+(?<n>\d+)')
-        if ($m | is-not-empty) { $"runs/tables/n($m.0.n)" } else { null }
-    }
-    # Every job is a named experiment under runs/: scripts/logs go to
-    # <out-dir>/jobs/, results to <out-dir>/results/. No anonymous jobs.
-    if $out_dir == null {
-        error make {msg: "every job needs --out-dir runs/<experiment> (table builds derive it from the grid, e.g. `tables shard 80` → runs/tables/n80)"}
-    }
-    # Constrained under runs/ so job-log-search and the Makefile sync/mount
-    # targets find everything by construction; the charset keeps the path safe
-    # to embed unquoted in job.sh and #SBATCH directives.
-    if (not ($out_dir =~ '^runs/[A-Za-z0-9._/-]+$')) or ($out_dir =~ '\.\.') {
-        error make {msg: $"--out-dir must be a relative dir under runs/, using only [A-Za-z0-9._/-] — e.g. runs/e0-fit/n50; got: ($out_dir)"}
+    # The charset keeps the path safe to embed unquoted in job.sh and #SBATCH
+    # directives.
+    if ($out_dir == null) or (not ($out_dir =~ '^calcs/[A-Za-z0-9_/-]+$')) {
+        error make {msg: $"out_dir must be a calculation dir, calcs/<group>/…/<name>; got: ($out_dir)"}
     }
     if ($body =~ '--out-dir[=\s]+\S+') {
-        error make {msg: "--out-dir is a `slurm submit` flag — drop it from the job closure"}
+        error make {msg: "drop --out-dir from the job: a calculation's outputs go to its own results dir"}
+    }
+    # A run target never starts on whatever config happens to be on disk when
+    # the job leaves the queue: its config is named here and fixed below.
+    let target = (run-target $body)
+    let body_config = ($body =~ '--config\s+\S+')
+    if $config != null and $body_config {
+        error make {msg: "the config is given twice: as a submit option and as `--config` inside the job — keep one"}
+    }
+    let has_config = ($config != null or $body_config)
+    if $target != null and not $has_config {
+        error make {msg: "a run target needs a config: the calculation has no config.yaml (templates: `ironmc configs list`)"}
     }
     # Array entries become results/ subdirs and are spliced unquoted into a bash
-    # array literal — same charset discipline as --out-dir, no separators.
+    # array literal — same charset discipline as out_dir, no separators.
     if $array_dirs != null {
         if ($array_dirs | is-empty) {
-            error make {msg: "--array-dirs needs at least one entry"}
+            error make {msg: "array_dirs needs at least one entry"}
         }
         let bad = ($array_dirs | where {|d| not ($d =~ '^[A-Za-z0-9._-]+$') })
         if ($bad | is-not-empty) {
-            error make {msg: $"--array-dirs entries must be plain dir names using [A-Za-z0-9._-]; got: ($bad | str join ', ')"}
+            error make {msg: $"array_dirs entries must be plain dir names using [A-Za-z0-9._-]; got: ($bad | str join ', ')"}
         }
         if ($array_dirs | uniq | length) != ($array_dirs | length) {
-            error make {msg: "--array-dirs entries must be unique — duplicate tasks would race on one results subdir"}
+            error make {msg: "array_dirs entries must be unique — duplicate tasks would race on one results subdir"}
         }
     }
     let row = ($PARTITIONS | where partition == $partition)
@@ -364,18 +422,18 @@ export def submit [
               | str replace --all --regex '[^A-Za-z0-9._]+' '-'
               | str trim --char "-"
     ))
-    # Fold the experiment into the default name: distinct experiments submitting
-    # the same closure must stay tellable-apart in squeue/history/completions,
+    # Fold the calculation into the default name: distinct calculations with
+    # the same body must stay tellable-apart in squeue/history/completions,
     # and the still-queued guard below matches jobs by name.
     let name = if $job_name == null {
-        $"($name)-($out_dir | str replace --regex '^runs/' '' | str replace --all --regex '[^A-Za-z0-9._]+' '-')"
+        $"($name)-($out_dir | str replace --regex '^calcs/' '' | str replace --all --regex '[^A-Za-z0-9._]+' '-')"
     } else { $name }
-    # --chain: resolve the newest queued job of this experiment into an afterany
+    # --chain: resolve the newest queued job of this calculation into an afterany
     # dependency (ArrayJobID = the base id for array jobs, ids monotone in
     # submission time = the chain tail). Setting $after here also skips the
     # still-queued guard below, which matches by the same name rule.
     let after = if $after == null and $chain and (which squeue | is-not-empty) {
-        let exp = ($out_dir | str replace --regex '^runs/' ''
+        let exp = ($out_dir | str replace --regex '^calcs/' ''
             | str replace --all --regex '[^A-Za-z0-9._]+' '-')
         let clash = (squeue --me --noheader --Format "ArrayJobID:20,Name:256" | lines
             | each {|line| $line | str trim | split row --regex '\s+' }
@@ -383,7 +441,7 @@ export def submit [
             | where {|cols| ($cols.1 == $name) or ($cols.1 | str ends-with $"-($exp)") })
         if ($clash | is-empty) { null } else {
             let tail = ($clash | each {|cols| $cols.0 | into int } | math max | into string)
-            print $"--chain: queued ($clash | length) job\(s\) of this experiment — chaining afterany:($tail)"
+            print $"--chain: queued ($clash | length) job\(s\) of this calculation — chaining afterany:($tail)"
             $tail
         }
     } else { $after }
@@ -392,18 +450,17 @@ export def submit [
     # Run targets (cpu/gpu run|flat) accumulate dumps in the run dir and resume
     # from a checkpoint there; every other target just returns a value. The run
     # dir reaches the job as $IRONMC_OUT_DIR (run targets read it as their
-    # --out-dir default) — never by editing the closure text, so any body shape
+    # --out-dir default) — never by editing the body text, so any body shape
     # works. ponytail: run-ness is sniffed from the body text — a new run-like
     # target must be added to this regex; misclassification is benign
     # ($IRONMC_OUT_DIR is exported regardless; only merge/stdout capture differ).
     let is_run = ($body =~ '\b(gpu|cpu) (run|flat)\b|\bdispersion point\b')
-    # One experiment dir holds jobs/ (this and every resubmission's scripts/logs)
-    # beside results/ (the single dump set they build), so the 1-to-N job→result
-    # relationship is explicit and co-located. The stamp prefix makes
+    # A calculation dir holds jobs/ (one dir per submission: scripts, logs,
+    # records) beside results/ (the single dump set they build). The stamp makes
     # lexicographic order = submission order = job-id order (ids are monotone in
-    # time), and the dir name is known before sbatch, so scripts, output, and
+    # time), and the dir is known before sbatch, so scripts, output, and
     # results are born in their final place.
-    let jobdir = ($root | path join $out_dir jobs $"($stamp)-($name)")
+    let jobdir = ($root | path join $out_dir jobs $stamp)
     # Where a run target's cumulative dumps land (absolute): exported as
     # $IRONMC_OUT_DIR and merged all-ranks/all-legs at the end of the job.
     let run_dir = ($root | path join $out_dir results)
@@ -489,7 +546,11 @@ export def submit [
         "echo \"slurm-provided SLURM_JOB_END_TIME: ${SLURM_JOB_END_TIME:-unset}\""
         ("export SLURM_JOB_END_TIME=\"${SLURM_JOB_END_TIME:-$(($(date +%s) + " + ($walltime_secs | into string) + "))}\"")
         $"export IRONMC_OUT_DIR=\"($run_dir)\""
-    ] | append (if $array_dirs != null {
+    ] | append (if $has_config {
+        # The snapshot written below: run targets take it over any --config.
+        [$"export IRONMC_CONFIG=\"($jobdir)/config.yaml\""]
+    } else { [] })
+      | append (if $array_dirs != null {
         # Each array task narrows the run dir to its own subdir: run targets,
         # checkpoints, and the merge below all follow $IRONMC_OUT_DIR, so the
         # tasks stay fully disjoint on disk.
@@ -530,12 +591,12 @@ export def submit [
         ]
     }
     let lines = ($lines | append $invoke_lines)
-    # `run_dir` (always set — every job has an out-dir) is where a run target's
+    # `run_dir` is where a run target's
     # cumulative dumps land; merge them all-ranks/all-legs at the end of the job.
     # For non-run targets the compgen guard makes this a no-op.
     # The merge runs the binary this partition's submit prebuilt (target-cuda
     # on GPU partitions, target on CPU ones) — never the other build's.
-    let merge_bin = if $row.gpus > 0 {
+    let bin = if $row.gpus > 0 {
         $code_root | path join target-cuda release rmc-ab-initio
     } else {
         $code_root | path join target release rmc-ab-initio
@@ -545,8 +606,11 @@ export def submit [
         # only this task's own subdir keeps concurrent tasks race-free.
         'DUMPS="$IRONMC_OUT_DIR"'
         "if compgen -G \"$DUMPS/batches-rank*.bin\" > /dev/null; then"
-        $"    '($merge_bin)' merge --out \"$DUMPS/merged.json\" \"$DUMPS\"/batches-rank*.bin || exit $?"
+        $"    '($bin)' merge --out \"$DUMPS/merged.json\" \"$DUMPS\"/batches-rank*.bin || exit $?"
         "    echo; echo '=== merged report (all ranks, all legs) ==='; cat \"$DUMPS/merged.json\""
+        # The batch dumps stay on the cluster (`make download` skips them), so the
+        # notebook's batches.h5 is made here, where they are.
+        $"    '($bin)' export --out \"$DUMPS/batches.h5\" \"$DUMPS\"/batches-rank*.bin || exit $?"
         "fi"
     ]
     # Multi-rank jobs: each srun task runs the target with its own $SLURM_PROCID
@@ -602,8 +666,8 @@ export def submit [
         return {script: null, submitted: false}
     }
     # A second job writing the same <out-dir>/results mid-run corrupts the
-    # checkpointed resume, so refuse while any job of this experiment is still
-    # in the queue. Default names end in the folded experiment dir, so matching
+    # checkpointed resume, so refuse while any job of this calculation is still
+    # in the queue. Default names end in the folded calculation dir, so matching
     # that suffix also catches a *different* body into the same dir (e.g.
     # merge-shards submitted while the shard legs are still running). Explicit
     # --job-name jobs are only caught on an exact name match.
@@ -611,18 +675,15 @@ export def submit [
         # (An --after submission is exempt: the dependency itself serializes
         # writes against the queued rounds it chains behind.)
         # --Format with an explicit width: the default %j column truncates
-        # long names, and ours carry the whole body + experiment path.
+        # long names, and ours carry the whole body + calculation path.
         let queued = (squeue --me --noheader --Format "Name:256" | lines | str trim)
-        let exp = ($out_dir | str replace --regex '^runs/' ''
+        let exp = ($out_dir | str replace --regex '^calcs/' ''
             | str replace --all --regex '[^A-Za-z0-9._]+' '-')
         let clash = ($queued | where {|q| $q == $name or ($q | str ends-with $"-($exp)") })
         if ($clash | is-not-empty) {
             error make {msg: $"($clash | first) is already queued/running — wait or `ironmc slurm cancel` it before submitting another job into ($run_dir)"}
         }
     }
-    mkdir $jobdir
-    $script_text | save -f $script
-    if $task_text != null { $task_text | save -f $task_script }
     # Build everything the target might run, so `cargo run` inside the job is
     # a no-op exec instead of eating walltime (a failed build aborts here,
     # before anything is queued). A pinned job builds in its own detached
@@ -639,13 +700,9 @@ export def submit [
         }
     }
     cd $code_root
-    # Copy the run's config into the job dir for provenance: job.sh records the
-    # target text, but not the config's *contents* (which may change later). Read
-    # from $code_root so a pinned job captures that commit's config.
-    let cfg_src = (config-for-body $body $code_root)
-    if $cfg_src != null {
-        cp $cfg_src ($jobdir | path join ($cfg_src | path basename))
-    }
+    # A template name resolves under $code_root, so a pinned job takes that
+    # commit's template; a path (a calculation's config.yaml) is used as given.
+    let cfg_src = if $config != null { config-path $config $code_root } else { config-for-body $body $code_root }
     if $row.gpus > 0 {
         # GPU jobs run the gpu-cuda binary (`cargo run --features gpu-cuda`), so
         # build exactly that feature set — and ONLY it. A plain `--workspace`
@@ -669,9 +726,36 @@ export def submit [
     } else {
         cargo build --quiet --release
     }
+    # Pre-flight, with the binary just built: a config the run would reject —
+    # or one that does not continue the results already in this calculation —
+    # fails here, before a job dir exists and before anything waits in the queue.
+    if $target != null {
+        ^$bin ...(check-args $target $cfg_src $ranks ($root | path join $out_dir))
+    }
+    mkdir $jobdir
+    $script_text | save -f $script
+    if $task_text != null { $task_text | save -f $task_script }
+    # The job runs this copy ($IRONMC_CONFIG), not the file it was made from.
+    if $cfg_src != null {
+        cp $cfg_src ($jobdir | path join config.yaml)
+    }
     let out = (sbatch $script | str trim)
     print $out
     let id = ($out | parse "Submitted batch job {id}" | get -o 0.id)
+    # The submission's own record, beside its scripts: where `ironmc calc`
+    # reads a calculation's submissions from.
+    {
+        job_id: $id
+        submitted_at: (date now | format date "%Y-%m-%dT%H:%M:%S%:z")
+        commit: (try { git -C $code_root rev-parse --short HEAD | str trim } catch { null })
+        # Tracked files differ from that commit (the binary records the same).
+        dirty: (try { git -C $code_root status --porcelain --untracked-files=no | str trim | is-not-empty } catch { null })
+        config: (if $cfg_src != null { "config.yaml" })
+        config_sha256: (if $cfg_src != null { open --raw $cfg_src | hash sha256 })
+        body: $body
+        points: $array_dirs
+        after: $after
+    } | save -f ($jobdir | path join submission.json)
     {
         jobdir: $jobdir
         run_dir: $run_dir

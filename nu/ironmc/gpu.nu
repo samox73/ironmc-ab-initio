@@ -2,13 +2,13 @@
 #
 #   ironmc gpu vbench 20                        # vertex-dot microbench on this node's GPU
 #   ironmc gpu vbench 50 --variants coop        # winner-only, biggest grid
-#   ironmc slurm submit { ironmc gpu vbench 50 } --partition zen3_0512_a100x2 --devel --out-dir runs/gpu/vbench
+#   ironmc calc new bench.vbench-n50 --run "ironmc gpu vbench 50" --partition zen3_0512_a100x2 --devel
 #
 # Each target does `cuda load` itself, so it works interactively and inside
 # sbatch scripts alike (the toolkit must exist: `ironmc cuda setup`, once per
 # machine — $HOME is shared with the compute nodes).
 
-use common.nu [ROOT CUDA_TARGET_DIR table-path config-names run-dirs]
+use common.nu [ROOT CUDA_TARGET_DIR table-path config-names config-path resolve-config run-dirs]
 use cuda.nu
 
 # Vertex-dot microbenchmark (GO/NO-GO): prints the node's cpu-host rayon
@@ -32,13 +32,13 @@ export def vbench [
 }
 
 # Device run of a DiagConfig on this node's GPU; writes a RankDump
-# for `rmc-ab-initio merge`. `config` may be a path or a name from
-# configs (e.g. lif-gpu-tau60).
+# for `rmc-ab-initio merge`. The config is the job's snapshot ($IRONMC_CONFIG)
+# inside a job, else --config (a path or a template name from configs/, e.g.
+# lif-gpu-tau60), else ./config.yaml.
 export def run [
     grid: int = 20
-    --config: string@config-names = "lif-gpu"
+    --config: string@config-names # template name or path; default ./config.yaml
     --rank: int                   # chain-offset rank; defaults to $SLURM_PROCID (multi-rank srun)
-    --chains: int = 0             # override the config's chain count (0 = keep config)
     --rank-table: int = 800       # table rank in the artifact filename
     --lanes: int = 32
     --max-order-gpu: int = 256
@@ -47,19 +47,20 @@ export def run [
     --p-ext: list<float>          # external momentum in fractional coords, e.g. [0.5 0.0 0.5] = X;
                                   # must be a grid point. Overrides the config's p_ext and becomes
                                   # part of the run's config — resubmit legs with the same value
-    --out-dir: string@run-dirs    # run directory (e.g. runs/gpu/n50-prod): holds dumps +
-                                  # checkpoints; resubmitting with the same dir resumes the run
-                                  # (bit-identical to an uninterrupted one). Defaults to
-                                  # $IRONMC_OUT_DIR (set by `slurm submit --out-dir`); REQUIRED otherwise.
+    --out-dir: string@run-dirs    # run directory: holds dumps + checkpoints; running again
+                                  # with the same dir resumes the run (bit-identical to an
+                                  # uninterrupted one). Defaults to $IRONMC_OUT_DIR (a
+                                  # calculation's results dir, set in its jobs); REQUIRED otherwise.
 ] {
     let out_dir = ($out_dir | default $env.IRONMC_OUT_DIR?)
     if $out_dir == null {
-        error make {msg: "every run must be named: pass --out-dir runs/gpu/<run-name> (or submit via `slurm submit --out-dir`)"}
+        error make {msg: "every run needs a directory: pass --out-dir <dir>, or run it as a calculation (`ironmc calc start`)"}
     }
+    let config_path = (resolve-config $config)
     cuda load
     cd $ROOT
-    # Code runs from $ROOT (a pinned worktree under `slurm submit
-    # --commit-hash`); data — tables, run dirs — always lives in the main
+    # Code runs from $ROOT (a pinned worktree when the submission sets
+    # commit_hash); data — tables, run dirs — always lives in the main
     # repo, which pinned jobs pass via $IRONMC_DATA_ROOT.
     let data_root = ($env.IRONMC_DATA_ROOT? | default ($ROOT | path expand))
     let rank = ($rank | default ($env.SLURM_PROCID? | default 0 | into int))
@@ -69,13 +70,8 @@ export def run [
     } else {
         $data_root | path join $out_dir
     }
-    let config_path = if ($config | path exists) {
-        $config
-    } else {
-        $ROOT | path join configs $"($config).json"
-    }
     (cargo run --release -p rmc-ab-initio --features gpu-cuda --target-dir $CUDA_TARGET_DIR --
-        run-gpu --table $table --config $config_path --rank $rank --chains $chains
+        run-gpu --table $table --config $config_path --rank $rank
         --p-ext ($p_ext | default [] | str join ",")
         --lanes $lanes --max-order-gpu $max_order_gpu
         --cycles-per-launch $cycles_per_launch --leg-cycles $leg_cycles --out-dir $out_dir)
@@ -87,13 +83,17 @@ export def run [
 export def scale [
     grid: int = 20
     --chains-list: list<int> = [256, 1024, 4096, 8192]
-    --config: string@config-names = "lif-gpu-smoke"
     --cycles-per-launch: int = 8
 ] {
     cuda load
     cd $ROOT
     let table = (table-path $grid 800)
-    let config_path = ($ROOT | path join configs $"($config).json")
+    # The production template cut down to a probe: short window, few steps.
+    let config_path = (mktemp -t --suffix .yaml)
+    let template: record = (open (config-path lif-gpu))
+    # (Record spread, not `merge`: in this module that name is the dump merge below.)
+    ({...$template, max_tau: 60.0, tau_fit: 30.0, seed: 11, max_steps: 20000, warmup_steps: 2000, n_batches: 4}
+        | save -f $config_path)
     for chains in $chains_list {
         print $"=== chains ($chains) ==="
         (cargo run --release -p rmc-ab-initio --features gpu-cuda --target-dir $CUDA_TARGET_DIR --
@@ -106,7 +106,7 @@ export def scale [
 # report. This is the cumulative statistics of a checkpointed run; the
 # per-job result-*.json files are per-leg views, not merge inputs.
 export def merge [
-    dir: string@run-dirs          # e.g. runs/gpu/n50-prod
+    dir: string@run-dirs          # e.g. calcs/e0-fit/n50/results
     --out: string                 # merged report path (default <dir>/merged.json)
 ] {
     cd $ROOT

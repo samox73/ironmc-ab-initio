@@ -361,10 +361,7 @@ impl<R: Runtime> DeviceTables<R> {
     pub fn upload(client: ComputeClient<R>, table: &VertexTable) -> Self {
         let nk = table.len();
         let rank = table.s.len();
-        assert!(
-            rank > 0 && rank % VEC == 0,
-            "rank must be a multiple of {VEC}"
-        );
+        assert!(rank > 0 && rank % VEC == 0, "rank must be a multiple of {VEC}");
         assert_eq!(table.bra_band.len(), rank, "table must be precontracted");
         assert!(
             table.bra_band.windows(2).all(|w| w[0] <= w[1]),
@@ -420,14 +417,7 @@ impl<R: Runtime> DeviceTables<R> {
         &cubecl::server::Handle,
         &cubecl::server::Handle,
     ) {
-        (
-            &self.w_re,
-            &self.w_im,
-            &self.v_re,
-            &self.v_im,
-            &self.cbm,
-            &self.bra_band,
-        )
+        (&self.w_re, &self.w_im, &self.v_re, &self.v_im, &self.cbm, &self.bra_band)
     }
 
     /// Launch one variant over the given eval set and return per-eval results.
@@ -461,10 +451,7 @@ impl<R: Runtime> DeviceTables<R> {
         }
 
         let raw = f64::from_bytes(&client.read_one_unchecked(out_h)).to_vec();
-        let values = raw
-            .chunks_exact(2)
-            .map(|c| Complex64::new(c[0], c[1]))
-            .collect();
+        let values = raw.chunks_exact(2).map(|c| Complex64::new(c[0], c[1])).collect();
         (values, secs)
     }
 
@@ -562,9 +549,7 @@ pub fn random_evals(table: &VertexTable, n: usize, seed: u64) -> (Vec<u32>, Vec<
     let nk = table.len();
     let ks = (0..n).map(|_| rng.random_range(0..nk) as u32).collect();
     let qs = (0..n).map(|_| rng.random_range(1..nk) as u32).collect();
-    let nus = (0..n)
-        .map(|_| rng.random_range(0..table.nmodes) as u32)
-        .collect();
+    let nus = (0..n).map(|_| rng.random_range(0..table.nmodes) as u32).collect();
     (ks, qs, nus)
 }
 
@@ -646,11 +631,7 @@ pub fn run_vertex_bench(
     for &variant in variants {
         let (values, _) = tables.evaluate(variant, &cks, &cqs, &cnus, false);
         let err = max_rel_error(table, &cks, &cqs, &cnus, &values);
-        assert!(
-            err <= 1.0e-6,
-            "variant {} exceeds 1e-6 relative: {err:.3e}",
-            variant.name()
-        );
+        assert!(err <= 1.0e-6, "variant {} exceeds 1e-6 relative: {err:.3e}", variant.name());
         let (_, secs) = tables.evaluate(variant, &ks, &qs, &nus, true);
         println!(
             "{name:<7} {evals:>9.3e} evals/s  {gbs:>7.1} GB/s (table stream)  \

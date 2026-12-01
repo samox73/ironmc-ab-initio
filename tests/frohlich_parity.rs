@@ -12,10 +12,7 @@ use rmc_frohlich::config::RunConfig;
 
 fn cfg() -> RunConfig {
     // Enough steps that the energy estimate is finite; parity holds at any length.
-    RunConfig {
-        max_steps: 300_000,
-        ..RunConfig::default()
-    }
+    RunConfig { max_steps: 300_000, ..RunConfig::default() }
 }
 
 #[test]
@@ -26,12 +23,7 @@ fn abinitio_identity_matches_frohlich_bit_for_bit() {
 
     let ab = AbInitioConfig {
         run: run.clone(),
-        material: Material {
-            eps_inf: 2.0437,
-            eps_zero: 9.0,
-            omega_lo_mev: 77.2,
-            mass_eff: 0.9,
-        },
+        material: Material { eps_inf: 2.0437, eps_zero: 9.0, omega_lo_mev: 77.2, mass_eff: 0.9 },
         vertex: VertexSpec::Frohlich { alpha: run.alpha }, // α_target = α_engine ⇒ R ≡ 1
         table_max_bytes: rmc_ab_initio::vertex_table::DEFAULT_MAX_BYTES,
     };
@@ -39,20 +31,11 @@ fn abinitio_identity_matches_frohlich_bit_for_bit() {
 
     let e_ref = bench.summary.energy.mean;
     let z_ref = bench.summary.quasiparticle_weight.mean;
-    assert!(
-        e_ref.is_finite() && z_ref.is_finite(),
-        "reference not finite"
-    );
+    assert!(e_ref.is_finite() && z_ref.is_finite(), "reference not finite");
 
     // Bit-for-bit: the reweight seam is transparent at identity.
-    assert_eq!(
-        report.summary.energy.mean, e_ref,
-        "energy diverged from Fröhlich"
-    );
-    assert_eq!(
-        report.summary.quasiparticle_weight.mean, z_ref,
-        "Z diverged from Fröhlich"
-    );
+    assert_eq!(report.summary.energy.mean, e_ref, "energy diverged from Fröhlich");
+    assert_eq!(report.summary.quasiparticle_weight.mean, z_ref, "Z diverged from Fröhlich");
 
     // Unit bridge sanity: E in meV = E_Fröhlich · ħω_LO.
     assert!((report.energy_mev - e_ref * 77.2).abs() < 1e-9);

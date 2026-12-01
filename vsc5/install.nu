@@ -4,7 +4,7 @@ let bin_dir = ($env.DATA | path join "bin")
 mkdir $bin_dir
 
 # Toolchain goes to the default ~/.cargo and ~/.rustup — the install that
-# `ironmc slurm submit` (which does the compiling) and the jobs resolve.
+# `ironmc calc start` (which does the compiling) and the jobs resolve.
 # Bootstrap only when none exists yet — rustup-init refuses to run over a
 # live installation.
 if not ($env.HOME | path join ".cargo/bin/rustup" | path exists) {

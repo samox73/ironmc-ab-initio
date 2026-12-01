@@ -21,9 +21,7 @@ use rmc_core::time;
 use rmc_diagmc::{DiagConfig, run};
 
 fn lif(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("datasets/LiF")
-        .join(rel)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("datasets/LiF").join(rel)
 }
 
 fn load() -> Option<(EpwData, Crystal, Wigner, EpmatWp)> {
@@ -61,10 +59,7 @@ pub fn convergence(max_steps: u64) -> Result<Option<Vec<RankResult>>, Box<dyn st
     // promoted; E² predicts ~1 meV at 800 (certified by this gate).
     let ranks = [800, 1600];
     let svd = time!(EphSvd::compress; &wp, 1e-8, MAX_RANK);
-    log::info!(
-        "max SVD reconstruction error: {:.3e}",
-        svd.max_relative_error(&wp)
-    );
+    log::info!("max SVD reconstruction error: {:.3e}", svd.max_relative_error(&wp));
 
     let max_tau = 60.0;
     let mut results = Vec::with_capacity(ranks.len());
@@ -90,11 +85,7 @@ pub fn convergence(max_steps: u64) -> Result<Option<Vec<RankResult>>, Box<dyn st
             "{total_rank:>10}  {:+.4} ± {:.4}  {:.3}   {:.2}",
             r.e0_thermo.mean, r.e0_thermo.stderr, r.sign.mean, r.mean_order.mean
         );
-        results.push(RankResult {
-            total_rank,
-            mean: r.e0_thermo.mean,
-            stderr: r.e0_thermo.stderr,
-        });
+        results.push(RankResult { total_rank, mean: r.e0_thermo.mean, stderr: r.e0_thermo.stderr });
     }
     Ok(Some(results))
 }

@@ -53,11 +53,7 @@ fn assert_close(a: f64, b: f64, tol: f64, what: &str) {
         return;
     }
     let scale = a.abs().max(b.abs()).max(1.0);
-    assert!(
-        (a - b).abs() <= tol * scale,
-        "{what}: {a} vs {b} (rel {})",
-        (a - b).abs() / scale
-    );
+    assert!((a - b).abs() <= tol * scale, "{what}: {a} vs {b} (rel {})", (a - b).abs() / scale);
 }
 
 #[test]
@@ -68,10 +64,7 @@ fn wrap_arithmetic_mirrors_vertex_table() {
     for a in 0..table.len() {
         assert_eq!(flat::neg(n, a as u32) as usize, table.neg(a));
         for b in 0..table.len() {
-            assert_eq!(
-                flat::wrap_add(n, a as u32, b as u32) as usize,
-                table.wrap_add(a, b)
-            );
+            assert_eq!(flat::wrap_add(n, a as u32, b as u32) as usize, table.wrap_add(a, b));
         }
     }
 }
@@ -140,12 +133,7 @@ fn per_update_ratios_match_slotmap_engine() {
                 branch,
             );
             let p = diagram
-                .v(diagram
-                    .vertices
-                    .iter()
-                    .position(|v| v.tau > add.tau1)
-                    .unwrap()
-                    - 1)
+                .v(diagram.vertices.iter().position(|v| v.tau > add.tau1).unwrap() - 1)
                 .p_out;
             let lambda = (model.phonon_energy(q_vec, branch) + model.electron_energy(p - q_vec)
                 - model.electron_energy(p))
@@ -183,12 +171,7 @@ fn per_update_ratios_match_slotmap_engine() {
         if a_flat >= 0.0 {
             let slot_ratio =
                 slot_weight::shift_tail_ratio(&diagram, model.as_ref(), shift_tail.tau);
-            assert_close(
-                a_flat,
-                slot_ratio.modulus(),
-                1.0e-10,
-                "ChangeTau acceptance",
-            );
+            assert_close(a_flat, slot_ratio.modulus(), 1.0e-10, "ChangeTau acceptance");
             checked[2] += 1;
         }
 
@@ -201,12 +184,7 @@ fn per_update_ratios_match_slotmap_engine() {
                 shift_internal.key,
                 shift_internal.tau,
             );
-            assert_close(
-                a_flat,
-                slot_ratio.modulus(),
-                1.0e-10,
-                "ChangeInternalTau acceptance",
-            );
+            assert_close(a_flat, slot_ratio.modulus(), 1.0e-10, "ChangeInternalTau acceptance");
             checked[3] += 1;
         }
     }

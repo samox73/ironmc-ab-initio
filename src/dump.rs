@@ -42,7 +42,7 @@ fn save_atomic(path: &Path, magic: &[u8; 8], value: &impl Serialize) -> BoxResul
 /// `bytes` to `<path>.tmp`, fsync, rename over `path`: a kill mid-write (OOM,
 /// node failure — the very cases checkpoints exist for) must never truncate
 /// the previous good file, which for a checkpoint is the run's only resume point.
-fn save_bytes_atomic(path: &Path, bytes: &[u8]) -> BoxResult<()> {
+pub fn save_bytes_atomic(path: &Path, bytes: &[u8]) -> BoxResult<()> {
     let tmp = path.with_added_extension("tmp");
     let mut file = std::fs::File::create(&tmp)?;
     file.write_all(bytes)?;
@@ -108,6 +108,15 @@ impl RankDump {
     }
 }
 
+/// Per-chain diagnostics file of one rank's leg, named like its `RankDump`.
+pub fn diagnostics_filename(rank: u64, leg: u64) -> String {
+    if leg == 0 {
+        format!("diagnostics-rank{rank}.h5")
+    } else {
+        format!("diagnostics-rank{rank}-leg{leg}.h5")
+    }
+}
+
 /// Same physical trajectory: config equality ignoring `max_steps`, the one
 /// field a checkpointed run may legally extend between legs (step keys are
 /// schedule-independent, so a longer schedule is a superset).
@@ -127,7 +136,7 @@ pub fn merge_dumps(mut dumps: Vec<RankDump>) -> BoxResult<Report> {
     for dump in &dumps[1..] {
         if !same_trajectory(&dump.config, &first.config) {
             return Err(
-                format!("rank {} config differs from rank {}", dump.rank, first.rank).into(),
+                format!("rank {} config differs from rank {}", dump.rank, first.rank).into()
             );
         }
         if dump.electron_energy_pext != first.electron_energy_pext {
@@ -149,11 +158,19 @@ pub fn merge_dumps(mut dumps: Vec<RankDump>) -> BoxResult<Report> {
     let config = first.config.clone();
     let electron_energy_pext = first.electron_energy_pext;
     let steps_done: u64 = dumps.iter().map(|dump| dump.steps_done).sum();
-    let data = dumps
-        .into_iter()
-        .map(|dump| dump.data)
-        .reduce(Merge::merge)
-        .expect("non-empty");
+    // Legs of a rank are summed per batch (one chain's legs are correlated,
+    // so they must not enter the jackknife as separate replicates); ranks are
+    // independent chains and append.
+    let mut ranks: Vec<(u64, MeasurementData)> = Vec::new();
+    for dump in dumps {
+        match ranks.last_mut() {
+            Some((rank, data)) if *rank == dump.rank => data
+                .add_leg(dump.data)
+                .map_err(|e| format!("rank {} leg {}: {e}", dump.rank, dump.leg))?,
+            _ => ranks.push((dump.rank, dump.data)),
+        }
+    }
+    let data = ranks.into_iter().map(|(_, data)| data).reduce(Merge::merge).expect("non-empty");
     let mut report = summarize(
         data,
         electron_energy_pext,

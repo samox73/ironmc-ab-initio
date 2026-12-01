@@ -10,3 +10,14 @@ results/
 /runs-vsc/
 /.worktrees/
 .ipynb_checkpoints/
+/.venv/
+
+# calcs/ is tracked, outputs included, except the big files: those stay on the
+# cluster or come back with `make download`.
+!/calcs/**/results/
+/calcs/**/*.h5
+/calcs/**/*.bin
+/calcs/**/*.out
+/calcs/**/*.rmcvtab*
+__pycache__/
+/notes.md

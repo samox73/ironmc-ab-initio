@@ -5,11 +5,8 @@ use num_complex::Complex64;
 use rmc_ab_initio::vertex_table::{DEFAULT_PHFREQ_CUTOFF_EV, Tab, VertexTable};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let calls = std::env::args()
-        .nth(1)
-        .map(|value| value.parse())
-        .transpose()?
-        .unwrap_or(2_000_000_usize);
+    let calls =
+        std::env::args().nth(1).map(|value| value.parse()).transpose()?.unwrap_or(2_000_000_usize);
     let table = synthetic_table()?;
     let len = table.len();
 
@@ -32,23 +29,16 @@ fn synthetic_table() -> Result<VertexTable, Box<dyn std::error::Error>> {
     let nk = grid_n.pow(3);
     let components = nbnd.pow(2) * rank_per_pair;
     let complex = |i: usize| {
-        Complex64::new(
-            ((i * 17 % 101) as f64 + 1.0) / 101.0,
-            ((i * 29 % 103) as f64 + 1.0) / 103.0,
-        )
+        Complex64::new(((i * 17 % 101) as f64 + 1.0) / 101.0, ((i * 29 % 103) as f64 + 1.0) / 103.0)
     };
     Ok(VertexTable {
         grid_n,
         nbnd,
         nmodes,
         pair_offsets: (0..=nbnd.pow(2)).map(|pair| pair * rank_per_pair).collect(),
-        s: (0..components)
-            .map(|i| (i % 13 + 1) as f64 / 13.0)
-            .collect(),
+        s: (0..components).map(|i| (i % 13 + 1) as f64 / 13.0).collect(),
         wtab: Tab::F64((0..nk * components).map(complex).collect()),
-        bra_band: (0..components)
-            .map(|g| (g / rank_per_pair / nbnd) as u8)
-            .collect(),
+        bra_band: (0..components).map(|g| (g / rank_per_pair / nbnd) as u8).collect(),
         vtab: Tab::F64((0..nk * nmodes * components).map(complex).collect()),
         cbm_evec: (0..nk * nbnd).map(complex).collect(),
         electron_ev: vec![0.0; nk],

@@ -39,14 +39,7 @@ pub struct AddPhonon {
 
 impl AddPhonon {
     pub fn new(model: Arc<AbInitioModel>) -> Self {
-        Self {
-            model,
-            tau1: 0.0,
-            tau2: 0.0,
-            q: 0,
-            branch: 0,
-            ratio: unit_ratio(),
-        }
+        Self { model, tau1: 0.0, tau2: 0.0, q: 0, branch: 0, ratio: unit_ratio() }
     }
 
     pub fn attempt<R: Rng + ?Sized>(&mut self, d: &mut FlatDiagram, rng: &mut R) -> f64 {
@@ -103,12 +96,7 @@ pub struct RemovePhonon {
 
 impl RemovePhonon {
     pub fn new(model: Arc<AbInitioModel>) -> Self {
-        Self {
-            model,
-            left: 0,
-            right: 0,
-            ratio: unit_ratio(),
-        }
+        Self { model, left: 0, right: 0, ratio: unit_ratio() }
     }
 
     pub fn attempt<R: Rng + ?Sized>(&mut self, d: &mut FlatDiagram, rng: &mut R) -> f64 {
@@ -147,11 +135,7 @@ pub struct ChangeTau {
 
 impl ChangeTau {
     pub fn new(model: Arc<AbInitioModel>) -> Self {
-        Self {
-            model,
-            tau: 0.0,
-            ratio: unit_ratio(),
-        }
+        Self { model, tau: 0.0, ratio: unit_ratio() }
     }
 
     pub fn attempt<R: Rng + ?Sized>(&mut self, d: &mut FlatDiagram, rng: &mut R) -> f64 {
@@ -186,12 +170,7 @@ pub struct ChangeInternalTau {
 
 impl ChangeInternalTau {
     pub fn new(model: Arc<AbInitioModel>) -> Self {
-        Self {
-            model,
-            key: 0,
-            tau: 0.0,
-            ratio: unit_ratio(),
-        }
+        Self { model, key: 0, tau: 0.0, ratio: unit_ratio() }
     }
 
     pub fn attempt<R: Rng + ?Sized>(&mut self, d: &mut FlatDiagram, rng: &mut R) -> f64 {
@@ -220,10 +199,7 @@ impl ChangeInternalTau {
 }
 
 fn unit_ratio() -> LocalRatio {
-    LocalRatio {
-        log_modulus: 0.0,
-        phase: num_complex::Complex64::new(1.0, 0.0),
-    }
+    LocalRatio { log_modulus: 0.0, phase: num_complex::Complex64::new(1.0, 0.0) }
 }
 
 dispatch_update! {

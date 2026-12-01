@@ -86,9 +86,7 @@ impl std::str::FromStr for FillDevice {
     fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
         match value {
             "cpu" => Ok(Self::Cpu),
-            "gpu" => Ok(Self::Gpu {
-                chunk_points: DEFAULT_GPU_CHUNK,
-            }),
+            "gpu" => Ok(Self::Gpu { chunk_points: DEFAULT_GPU_CHUNK }),
             _ => Err("device must be cpu or gpu"),
         }
     }
@@ -338,10 +336,8 @@ fn fill_fourier_tables<T: StoredComplex>(
     // The slab may be a shard of the grid; `point_offset` maps the 0-based chunk
     // index to its global grid point (the phase depends on the global point).
     let npoints = wtab.len() / components;
-    wtab.par_chunks_mut(components)
-        .zip(vtab.par_chunks_mut(nm * components))
-        .enumerate()
-        .for_each(|(index, (u_row, v_row))| {
+    wtab.par_chunks_mut(components).zip(vtab.par_chunks_mut(nm * components)).enumerate().for_each(
+        |(index, (u_row, v_row))| {
             let point = VertexTable::point_for(grid_n, point_offset + index);
             let pe: Vec<Cf> = wigner.k.irvec.iter().map(|&r| phase(point, r)).collect();
             let pp: Vec<Cf> = wigner.g.irvec.iter().map(|&r| phase(point, r)).collect();
@@ -377,7 +373,8 @@ fn fill_fourier_tables<T: StoredComplex>(
                     done * 100 / npoints
                 );
             }
-        });
+        },
+    );
 }
 
 /// Dispatch the GPU Fourier fill (fills both `wtab` and `vtab` slabs). Split out
@@ -459,9 +456,7 @@ impl VertexTable {
             .saturating_mul(components as u64)
             .saturating_mul((1 + nmodes) as u64)
             .saturating_mul(precision.bytes());
-        let complex = points
-            .saturating_mul((nbnd + nmodes) as u64)
-            .saturating_mul(16);
+        let complex = points.saturating_mul((nbnd + nmodes) as u64).saturating_mul(16);
         let real = points
             .saturating_mul((1 + nmodes) as u64)
             .saturating_mul(8)
@@ -482,9 +477,7 @@ impl VertexTable {
         precision: TablePrecision,
         max_bytes: u64,
     ) -> Result<Self> {
-        let nk = grid_n
-            .checked_pow(3)
-            .ok_or("grid_n cubed overflows usize")?;
+        let nk = grid_n.checked_pow(3).ok_or("grid_n cubed overflows usize")?;
         Self::build_range(
             epw,
             crystal,
@@ -539,9 +532,7 @@ impl VertexTable {
         if epw.nbnd > u8::MAX as usize + 1 {
             return Err("precontracted vertex supports at most 256 bands".into());
         }
-        let nk = grid_n
-            .checked_pow(3)
-            .ok_or("grid_n cubed overflows usize")?;
+        let nk = grid_n.checked_pow(3).ok_or("grid_n cubed overflows usize")?;
         if lo > hi || hi > nk {
             return Err(format!("shard slab [{lo}, {hi}) is out of range for {nk} points").into());
         }
@@ -585,33 +576,30 @@ impl VertexTable {
             .zip(phonon_evec.par_chunks_mut(nm * nm))
             .zip(long_ev.par_chunks_mut(nm))
             .enumerate()
-            .for_each(
-                |(index, ((((electron, cbm), phonon), phonon_vectors), long))| {
-                    let point = Self::point_for(grid_n, lo + index);
-                    let (energies, evecs) = interpolate_h(epw, wigner, point);
-                    *electron = energies[0];
-                    cbm.copy_from_slice(&evecs[0]);
+            .for_each(|(index, ((((electron, cbm), phonon), phonon_vectors), long))| {
+                let point = Self::point_for(grid_n, lo + index);
+                let (energies, evecs) = interpolate_h(epw, wigner, point);
+                *electron = energies[0];
+                cbm.copy_from_slice(&evecs[0]);
 
-                    let phonons = interpolate_d_polar(epw, crystal, wigner, point);
-                    let gl = g_long_cart(crystal, epw, point);
-                    let branches =
-                        project_cartesian_branches(crystal, &phonons, &gl, phfreq_cutoff_ev);
-                    let evec = quantized_eigenvectors(crystal, &phonons, phfreq_cutoff_ev);
-                    for nu in 0..nm {
-                        phonon[nu] = phonons.omega_thz[nu].abs() / RY_TO_THZ * RY_TO_EV;
-                        phonon_vectors[nu * nm..(nu + 1) * nm]
-                            .copy_from_slice(&evec[nu * nm..(nu + 1) * nm]);
-                        long[nu] = branches[nu];
-                    }
-                    let done = completed.fetch_add(1, Ordering::Relaxed) + 1;
-                    if done.is_multiple_of(progress_step) || done == npoints {
-                        log::info!(
-                            "vertex base data: {done}/{npoints} points ({:.0}%)",
-                            done * 100 / npoints
-                        );
-                    }
-                },
-            );
+                let phonons = interpolate_d_polar(epw, crystal, wigner, point);
+                let gl = g_long_cart(crystal, epw, point);
+                let branches = project_cartesian_branches(crystal, &phonons, &gl, phfreq_cutoff_ev);
+                let evec = quantized_eigenvectors(crystal, &phonons, phfreq_cutoff_ev);
+                for nu in 0..nm {
+                    phonon[nu] = phonons.omega_thz[nu].abs() / RY_TO_THZ * RY_TO_EV;
+                    phonon_vectors[nu * nm..(nu + 1) * nm]
+                        .copy_from_slice(&evec[nu * nm..(nu + 1) * nm]);
+                    long[nu] = branches[nu];
+                }
+                let done = completed.fetch_add(1, Ordering::Relaxed) + 1;
+                if done.is_multiple_of(progress_step) || done == npoints {
+                    log::info!(
+                        "vertex base data: {done}/{npoints} points ({:.0}%)",
+                        done * 100 / npoints
+                    );
+                }
+            });
         log::info!(
             "vertex base data complete: {:.0} points/sec",
             npoints as f64 / started.elapsed().as_secs_f64()
@@ -738,11 +726,7 @@ impl VertexTable {
         let i = index / (n * n);
         let j = index / n % n;
         let k = index % n;
-        Vector3::new(
-            i as f64 / n as f64,
-            j as f64 / n as f64,
-            k as f64 / n as f64,
-        )
+        Vector3::new(i as f64 / n as f64, j as f64 / n as f64, k as f64 / n as f64)
     }
 
     pub fn index_of(&self, point: Vector3<f64>) -> Option<usize> {
@@ -806,9 +790,7 @@ impl VertexTable {
         } else {
             for pair in 0..self.nbnd * self.nbnd {
                 let start = self.pair_offsets[pair];
-                let end = start
-                    .saturating_add(*rank_cap)
-                    .min(self.pair_offsets[pair + 1]);
+                let end = start.saturating_add(*rank_cap).min(self.pair_offsets[pair + 1]);
                 for g in start..end {
                     out += bra[self.bra_band[g] as usize].conj()
                         * self.wtab.get(u_start + g)
@@ -825,22 +807,14 @@ impl VertexTable {
 
     pub fn full_indices_capped(&self, k: usize, q: usize, nu: usize, rank_cap: &usize) -> Cf {
         let kp = self.wrap_add(k, q);
-        let overlap: Cf = self
-            .cbm(kp)
-            .iter()
-            .zip(self.cbm(k))
-            .map(|(bra, ket)| bra.conj() * ket)
-            .sum();
+        let overlap: Cf =
+            self.cbm(kp).iter().zip(self.cbm(k)).map(|(bra, ket)| bra.conj() * ket).sum();
         self.short_indices_capped(k, q, nu, rank_cap) + overlap * self.long_ev[q * self.nmodes + nu]
     }
 
     pub fn full(&self, k: Vector3<f64>, q: Vector3<f64>, nu: usize) -> Cf {
-        let ki = self
-            .index_of(k)
-            .expect("electron momentum is not on the vertex grid");
-        let qi = self
-            .index_of(q)
-            .expect("phonon momentum is not on the vertex grid");
+        let ki = self.index_of(k).expect("electron momentum is not on the vertex grid");
+        let qi = self.index_of(q).expect("phonon momentum is not on the vertex grid");
         self.full_indices(ki, qi, nu)
     }
 
@@ -958,9 +932,7 @@ impl VertexTable {
         let (head_meta, head) = &shards[0];
         let grid_n = head.grid_n;
         let expected_shards = head_meta.shards;
-        let nk = grid_n
-            .checked_pow(3)
-            .ok_or("grid_n cubed overflows usize")?;
+        let nk = grid_n.checked_pow(3).ok_or("grid_n cubed overflows usize")?;
         if shards.len() != expected_shards {
             return Err(format!(
                 "expected {expected_shards} shards, got {} — refusing a partial set",
@@ -1154,10 +1126,8 @@ mod tests {
                 long_ev: vec![Cf::new(0.75, -0.25)],
                 phfreq_cutoff_ev: DEFAULT_PHFREQ_CUTOFF_EV,
             };
-            let path = std::env::temp_dir().join(format!(
-                "rmc-vertex-table-{}-{precision:?}.rmcvtab",
-                std::process::id()
-            ));
+            let path = std::env::temp_dir()
+                .join(format!("rmc-vertex-table-{}-{precision:?}.rmcvtab", std::process::id()));
             table.save(&path).unwrap();
             let loaded = VertexTable::load(&path).unwrap();
             std::fs::remove_file(path).unwrap();
@@ -1167,10 +1137,8 @@ mod tests {
 
     #[test]
     fn binary_cache_rejects_wrong_version() {
-        let path = std::env::temp_dir().join(format!(
-            "rmc-vertex-table-version-{}.rmcvtab",
-            std::process::id()
-        ));
+        let path = std::env::temp_dir()
+            .join(format!("rmc-vertex-table-version-{}.rmcvtab", std::process::id()));
         let mut header = CACHE_MAGIC.to_vec();
         header.extend_from_slice(&(CACHE_VERSION + 1).to_le_bytes());
         header.extend_from_slice(&0_u32.to_le_bytes());

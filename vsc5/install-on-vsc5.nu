@@ -52,4 +52,4 @@ for tool in $tools {
 ^ssh -p $port -S $control -O exit $host
 
 print $"Installed ironmc-ab-initio in ($remote_repo) \(framework in ($remote_framework)\)"
-print "Dispatch jobs on VSC5 with: ironmc slurm submit { ironmc <target> } --out-dir runs/<experiment> (load module with: use $env.DATA/ironmc-ab-initio/nu/ironmc)"
+print "Submit calculations on VSC5 with: ironmc calc start <id> (load the module with: use $env.DATA/ironmc-ab-initio/nu/ironmc; see docs/calculations.md)"

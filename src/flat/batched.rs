@@ -45,6 +45,8 @@ pub struct BatchedRunOutput {
     pub chains: Vec<FlatDiagram>,
     /// Measured MC steps summed over chains.
     pub steps_done: u64,
+    /// Absolute cycle index this leg started at (0 unless resumed).
+    pub cycle_start: u64,
     /// Total cycles completed (warmup + measured) — the resume point for
     /// checkpointed device runs.
     pub cycles_done: u64,
@@ -68,13 +70,7 @@ pub fn run_batched(
     run_batched_opts(
         model,
         cfg,
-        BatchedRunOpts {
-            chain_offset,
-            max_order_gpu,
-            deadline,
-            resume: None,
-            leg_cycles: None,
-        },
+        BatchedRunOpts { chain_offset, max_order_gpu, deadline, resume: None, leg_cycles: None },
     )
 }
 
@@ -89,13 +85,7 @@ pub fn run_batched_with_deadline(
     run_batched_opts(
         model,
         cfg,
-        BatchedRunOpts {
-            chain_offset,
-            max_order_gpu,
-            deadline,
-            resume: None,
-            leg_cycles: None,
-        },
+        BatchedRunOpts { chain_offset, max_order_gpu, deadline, resume: None, leg_cycles: None },
     )
 }
 
@@ -127,6 +117,39 @@ impl Default for BatchedRunOpts {
     }
 }
 
+/// The config rules of the batched engines (`run-flat` and the device run),
+/// naming the offending field. Public so `check-config` rejects a config
+/// before a job is queued by exactly the rule the run applies.
+pub fn validate_batched(cfg: &DiagConfig) -> Result<()> {
+    if cfg.chains == 0 {
+        return Err(RmcError::InvalidArgument(
+            "batched and device runs must pin `chains` explicitly (auto-sizing would break \
+             chain-id offsets)"
+                .to_string(),
+        ));
+    }
+    // n_batches = 1 is legal here (per-chain single batch): with many chains
+    // the jackknife still has plenty of replicates, and summarize refuses
+    // fewer than two non-empty batches overall.
+    let checks = [
+        (cfg.max_steps > 0, "max_steps must be > 0"),
+        (cfg.steps_per_cycle > 0, "steps_per_cycle must be > 0"),
+        (cfg.n_batches >= 1, "n_batches must be >= 1"),
+    ];
+    if let Some((_, message)) = checks.iter().find(|(ok, _)| !ok) {
+        return Err(RmcError::InvalidArgument(format!("invalid DiagConfig: {message}")));
+    }
+    // Whole cycles only: a short final cycle would skip step indices, breaking
+    // checkpoint-extension determinism, and buys nothing.
+    if !cfg.max_steps.is_multiple_of(cfg.steps_per_cycle) {
+        return Err(RmcError::InvalidArgument(format!(
+            "max_steps ({}) must be a multiple of steps_per_cycle ({})",
+            cfg.max_steps, cfg.steps_per_cycle
+        )));
+    }
+    Ok(())
+}
+
 /// The batched driver with the full option set: rank offset, deadline,
 /// checkpoint resume, and per-leg cycle caps. Chains never interact, so rayon
 /// runs them in parallel — the counter-addressable RNG and the fixed
@@ -137,34 +160,8 @@ pub fn run_batched_opts(
     cfg: &DiagConfig,
     opts: BatchedRunOpts,
 ) -> Result<BatchedRunOutput> {
-    let BatchedRunOpts {
-        chain_offset,
-        max_order_gpu,
-        deadline,
-        resume,
-        leg_cycles,
-    } = opts;
-    if cfg.chains == 0 {
-        return Err(RmcError::InvalidArgument(
-            "batched runs must pin `chains` explicitly (auto-sizing would break \
-             chain-id offsets)"
-                .to_string(),
-        ));
-    }
-    // n_batches = 1 is legal here (per-chain single batch): with many chains
-    // the jackknife still has plenty of replicates, and summarize refuses
-    // fewer than two non-empty batches overall.
-    if cfg.max_steps == 0 || cfg.steps_per_cycle == 0 || cfg.n_batches < 1 {
-        return Err(RmcError::InvalidArgument("invalid DiagConfig".to_string()));
-    }
-    // Whole cycles only: a short final cycle would skip step indices, breaking
-    // checkpoint-extension determinism, and buys nothing.
-    if !cfg.max_steps.is_multiple_of(cfg.steps_per_cycle) {
-        return Err(RmcError::InvalidArgument(format!(
-            "max_steps ({}) must be a multiple of steps_per_cycle ({})",
-            cfg.max_steps, cfg.steps_per_cycle
-        )));
-    }
+    let BatchedRunOpts { chain_offset, max_order_gpu, deadline, resume, leg_cycles } = opts;
+    validate_batched(cfg)?;
     let n_chains = cfg.chains as usize;
     let n_updates = if cfg.fixed_tau { 3 } else { 4 };
     let steps_per_cycle = cfg.steps_per_cycle;
@@ -220,14 +217,16 @@ pub fn run_batched_opts(
         })
         .collect::<Result<Vec<_>>>()?;
     let mut measurements: Vec<DiagMeasurement> = (0..n_chains)
-        .map(|_| {
+        .map(|local| {
             DiagMeasurement::new(
                 model.clone() as Arc<dyn Model>,
                 cfg.num_bins,
                 cfg.n_batches,
                 expected_samples,
                 cfg.max_tau,
+                cfg.tau_fit,
             )
+            .with_diagnostics(chain_offset + local as u64)
         })
         .collect();
     let mut update_stats: Vec<UpdateStatEntry> = updates[0]
@@ -259,9 +258,10 @@ pub fn run_batched_opts(
     let mut cycles_done = cycle_start0;
     while cycles_done < leg_end {
         if let Some(deadline) = deadline
-            && std::time::Instant::now() >= deadline {
-                break;
-            }
+            && std::time::Instant::now() >= deadline
+        {
+            break;
+        }
         let chunk_lo = cycles_done;
         let chunk_hi = leg_end.min(chunk_lo + CYCLES_PER_CHUNK);
         let chunk_stats: Vec<Vec<(u64, u64, u64)>> = chains
@@ -288,6 +288,13 @@ pub fn run_batched_opts(
                     }
                     if cycle >= warmup_cycles {
                         measurement.measure_sample(
+                            chain.tau_ext(),
+                            chain.order,
+                            chain.phase,
+                            weight::local_energy(chain, model),
+                        );
+                    } else {
+                        measurement.measure_warmup_sample(
                             chain.tau_ext(),
                             chain.order,
                             chain.phase,
@@ -360,6 +367,7 @@ pub fn run_batched_opts(
         update_stats,
         chains,
         steps_done,
+        cycle_start: cycle_start0,
         cycles_done,
         step_secs,
         replay_secs,

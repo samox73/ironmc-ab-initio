@@ -98,12 +98,7 @@ mod tests {
     fn default_frohlich_reweight_is_unit() {
         let cfg = AbInitioConfig::default();
         // α_target = α_engine = 1 ⇒ R ≡ 1.
-        assert_eq!(
-            cfg.build_reweight()
-                .unwrap()
-                .factor(Vector3::new(0.7, 0.0, 0.0)),
-            1.0
-        );
+        assert_eq!(cfg.build_reweight().unwrap().factor(Vector3::new(0.7, 0.0, 0.0)), 1.0);
     }
 
     #[test]

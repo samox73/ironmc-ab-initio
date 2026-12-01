@@ -40,11 +40,7 @@ fn config() -> DiagConfig {
 }
 
 fn opts() -> DeviceRunOpts {
-    DeviceRunOpts {
-        max_order_gpu: MAX_ORDER_GPU,
-        lanes: 1,
-        ..Default::default()
-    }
+    DeviceRunOpts { max_order_gpu: MAX_ORDER_GPU, lanes: 1, ..Default::default() }
 }
 
 fn dump(model: &AbInitioModel, cfg: &DiagConfig, leg: u64, output: &BatchedRunOutput) -> RankDump {
@@ -69,16 +65,9 @@ fn resumed_legs_match_uninterrupted_run() {
     let full = run_device(client.clone(), &model, &cfg, opts()).unwrap();
     assert_eq!(full.cycles_done, 620);
 
-    let leg1 = run_device(
-        client.clone(),
-        &model,
-        &cfg,
-        DeviceRunOpts {
-            leg_cycles: Some(300),
-            ..opts()
-        },
-    )
-    .unwrap();
+    let leg1 =
+        run_device(client.clone(), &model, &cfg, DeviceRunOpts { leg_cycles: Some(300), ..opts() })
+            .unwrap();
     assert_eq!(leg1.cycles_done, 300);
     assert_eq!(leg1.steps_done, (300 - 20) * 5 * cfg.chains);
 
@@ -86,10 +75,7 @@ fn resumed_legs_match_uninterrupted_run() {
         client.clone(),
         &model,
         &cfg,
-        DeviceRunOpts {
-            resume: Some((leg1.cycles_done, leg1.chains.clone())),
-            ..opts()
-        },
+        DeviceRunOpts { resume: Some((leg1.cycles_done, leg1.chains.clone())), ..opts() },
     )
     .unwrap();
     assert_eq!(leg2.cycles_done, 620);
@@ -101,29 +87,15 @@ fn resumed_legs_match_uninterrupted_run() {
     // Merged leg statistics reproduce the single run's estimates (the batch
     // partitioning differs — 2 batches per chain instead of 1 — so this is
     // value-level agreement of total-based estimators, not bit identity).
-    let merged = merge_dumps(vec![
-        dump(&model, &cfg, 0, &leg1),
-        dump(&model, &cfg, 1, &leg2),
-    ])
-    .unwrap();
+    let merged =
+        merge_dumps(vec![dump(&model, &cfg, 0, &leg1), dump(&model, &cfg, 1, &leg2)]).unwrap();
     let full_report = full.report.as_ref().unwrap();
     assert_eq!(merged.steps_done, full_report.steps_done);
     let close = |a: f64, b: f64, what: &str| {
-        assert!(
-            (a - b).abs() <= 1.0e-12 * a.abs().max(b.abs()).max(1.0),
-            "{what}: {a} vs {b}"
-        );
+        assert!((a - b).abs() <= 1.0e-12 * a.abs().max(b.abs()).max(1.0), "{what}: {a} vs {b}");
     };
-    close(
-        merged.e0_thermo.mean,
-        full_report.e0_thermo.mean,
-        "e0_thermo",
-    );
-    close(
-        merged.mean_order.mean,
-        full_report.mean_order.mean,
-        "mean_order",
-    );
+    close(merged.e0_thermo.mean, full_report.e0_thermo.mean, "e0_thermo");
+    close(merged.mean_order.mean, full_report.mean_order.mean, "mean_order");
     close(merged.sign.mean, full_report.sign.mean, "sign");
 
     // Guards: wrong resume shapes fail loudly.
@@ -132,10 +104,7 @@ fn resumed_legs_match_uninterrupted_run() {
             client.clone(),
             &model,
             &cfg,
-            DeviceRunOpts {
-                resume: Some((620, leg2.chains.clone())),
-                ..opts()
-            },
+            DeviceRunOpts { resume: Some((620, leg2.chains.clone())), ..opts() },
         )
         .is_err()
     );
@@ -146,10 +115,7 @@ fn resumed_legs_match_uninterrupted_run() {
             client,
             &model,
             &fewer,
-            DeviceRunOpts {
-                resume: Some((300, leg1.chains.clone())),
-                ..opts()
-            },
+            DeviceRunOpts { resume: Some((300, leg1.chains.clone())), ..opts() },
         )
         .is_err()
     );
@@ -174,10 +140,7 @@ fn extending_max_steps_matches_fresh_long_run() {
         client,
         &model,
         &long,
-        DeviceRunOpts {
-            resume: Some((leg1.cycles_done, leg1.chains.clone())),
-            ..opts()
-        },
+        DeviceRunOpts { resume: Some((leg1.cycles_done, leg1.chains.clone())), ..opts() },
     )
     .unwrap();
     assert_eq!(leg2.cycles_done, 1220);
@@ -185,11 +148,8 @@ fn extending_max_steps_matches_fresh_long_run() {
     assert_eq!(leg1.steps_done + leg2.steps_done, fresh.steps_done);
 
     // Legs with different max_steps merge (same trajectory).
-    let merged = merge_dumps(vec![
-        dump(&model, &short, 0, &leg1),
-        dump(&model, &long, 1, &leg2),
-    ])
-    .unwrap();
+    let merged =
+        merge_dumps(vec![dump(&model, &short, 0, &leg1), dump(&model, &long, 1, &leg2)]).unwrap();
     let fresh_report = fresh.report.as_ref().unwrap();
     assert_eq!(merged.steps_done, fresh_report.steps_done);
     assert!(

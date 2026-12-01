@@ -1,0 +1,14 @@
+title: Diagnostics run 80³ τ240 Γ
+status: open
+question: 'Presentation: same diagnostics at a production grid.'
+run: ironmc gpu run 80
+slurm:
+  partition: zen3_0512_a100x2
+  devel: true
+  ranks: 2
+blocked_by: []
+opened_at: 2026-11-24T10:33:53+01:00
+closed_at: null
+outcome: null
+notes: []
+derived_from: null

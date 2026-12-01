@@ -66,10 +66,7 @@ impl EphSvd {
         assert!(max_rank > 0);
         let nrow = epmat.nrr_k;
         let ncol = epmat.nrr_g * epmat.nmodes;
-        assert!(
-            nrow <= ncol,
-            "M M† is only smaller when nrr_k <= nrr_g*nmodes"
-        );
+        assert!(nrow <= ncol, "M M† is only smaller when nrr_k <= nrr_g*nmodes");
 
         let npair = epmat.nbnd * epmat.nbnd;
         let mut pair_offsets = Vec::with_capacity(npair + 1);
@@ -102,10 +99,7 @@ impl EphSvd {
                 let mut order: Vec<usize> = (0..nrow).collect();
                 order.sort_by(|&a, &b| evals[b].partial_cmp(&evals[a]).unwrap());
                 let sigma0 = evals[order[0]].max(0.0).sqrt();
-                assert!(
-                    sigma0.is_finite(),
-                    "e-ph tensor has non-finite singular values"
-                );
+                assert!(sigma0.is_finite(), "e-ph tensor has non-finite singular values");
                 if sigma0 > 0.0 {
                     order.retain(|&i| evals[i].max(0.0).sqrt() / sigma0 > tol);
                     if order.len() > max_rank {
@@ -159,9 +153,7 @@ impl EphSvd {
             }
         }
         components.sort_by(|a, b| {
-            b.2.total_cmp(&a.2)
-                .then_with(|| a.0.cmp(&b.0))
-                .then_with(|| a.1.cmp(&b.1))
+            b.2.total_cmp(&a.2).then_with(|| a.0.cmp(&b.0)).then_with(|| a.1.cmp(&b.1))
         });
 
         let mut pair_ranks = vec![0; self.pair_offsets.len() - 1];
@@ -219,9 +211,7 @@ impl EphSvd {
     }
 
     pub fn reconstruct(&self, re: usize, rp: usize, a: usize, n: usize, m: usize) -> Cf {
-        self.pair_range(n, m)
-            .map(|g| self.s[g] * self.u_at(g, re) * self.v_at(g, rp, a))
-            .sum()
+        self.pair_range(n, m).map(|g| self.s[g] * self.u_at(g, re) * self.v_at(g, rp, a)).sum()
     }
 
     /// Largest element error relative to the largest input element.

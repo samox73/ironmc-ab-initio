@@ -1,4 +1,4 @@
-# Convergence gates (decided thresholds; see journal.md for their calibration).
+# Convergence gates (decided thresholds; see docs/journal.md for their calibration).
 
 use common.nu [ROOT]
 

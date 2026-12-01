@@ -10,9 +10,7 @@ use rmc_ab_initio::reconstruct::{GammaModel, interpolate_h};
 use std::path::PathBuf;
 
 fn lif(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("datasets/LiF")
-        .join(rel)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("datasets/LiF").join(rel)
 }
 
 fn norm(g: &[Complex64]) -> f64 {

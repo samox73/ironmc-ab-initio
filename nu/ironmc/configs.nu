@@ -1,6 +1,6 @@
-# Run-config (DiagConfig JSON) helpers.
+# Run-config (DiagConfig YAML) helpers.
 #
-# Naming: lif-<engine>[-tauN].json — no τ suffix means the τ=240 production
+# Naming: lif-<engine>[-tauN].yaml — no τ suffix means the τ=240 production
 # default (≈ FEP-DMC's effective 1/k_BT at 50 K); τ60/τ120 variants carry
 # their max_tau in the name.
 #
@@ -16,7 +16,7 @@ export def list [
 ] {
     let names = if ($names | is-empty) { config-names } else { $names }
     $names | each {|n|
-        let path = ($CONFIGS | path join $"($n).json")
+        let path = ($CONFIGS | path join $"($n).yaml")
         open $path | insert config $n | insert path $path
     } | select -o config max_tau tau_fit chains max_steps warmup_steps max_order n_batches seed fixed_tau path
 }
@@ -26,12 +26,12 @@ export def edit [
     name: string@config-names
 ] {
     let editor = ($env.EDITOR? | default "vi" | split row " ")
-    run-external ($editor | first) ...($editor | skip 1) ($CONFIGS | path join $"($name).json")
+    run-external ($editor | first) ...($editor | skip 1) ($CONFIGS | path join $"($name).yaml")
 }
 
 # Print one config in full.
 export def show [
     name: string@config-names
 ] {
-    open ($CONFIGS | path join $"($name).json")
+    open ($CONFIGS | path join $"($name).yaml")
 }

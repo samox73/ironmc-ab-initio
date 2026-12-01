@@ -15,9 +15,7 @@ const E2: f64 = 2.0;
 const RY_TO_EV: f64 = 13.605698066;
 
 fn lif(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("datasets/LiF")
-        .join(rel)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("datasets/LiF").join(rel)
 }
 
 #[test]
@@ -37,11 +35,7 @@ fn long_range_second_order_baseline() {
                 if i == 0 && j == 0 && k == 0 {
                     continue;
                 }
-                let q = Vector3::new(
-                    i as f64 / n as f64,
-                    j as f64 / n as f64,
-                    k as f64 / n as f64,
-                );
+                let q = Vector3::new(i as f64 / n as f64, j as f64 / n as f64, k as f64 / n as f64);
                 let electron = interpolate_h(&epw, &wigner, -q).0[0] - cbm;
                 let phonons = interpolate_d_polar(&epw, &crystal, &wigner, q);
                 let branch = g_long_branch(&crystal, &epw, &wigner, q, DEFAULT_PHFREQ_CUTOFF_EV);
@@ -49,11 +43,7 @@ fn long_range_second_order_baseline() {
                     let omega = phonons.omega_thz[nu].abs() / 3289.84498 * RY_TO_EV;
                     let contribution =
                         branch[nu].norm_sqr() / (-electron - omega) / n.pow(3) as f64;
-                    if [i, j, k]
-                        .into_iter()
-                        .filter(|&x| x == 1 || x == n - 1)
-                        .count()
-                        == 1
+                    if [i, j, k].into_iter().filter(|&x| x == 1 || x == n - 1).count() == 1
                         && [i, j, k].into_iter().filter(|&x| x == 0).count() == 2
                     {
                         near += contribution;
@@ -83,11 +73,7 @@ fn polar_lo_vertex_has_the_frohlich_magnitude() {
     let eps_inf = epw.epsi[0][0];
     let eps_0 = eps_inf * (omega_lo / omega_to).powi(2);
 
-    eprintln!(
-        "omega_TO={:.6} eV omega_LO={:.6} eV",
-        omega_to * RY_TO_EV,
-        omega_lo * RY_TO_EV
-    );
+    eprintln!("omega_TO={:.6} eV omega_LO={:.6} eV", omega_to * RY_TO_EV, omega_lo * RY_TO_EV);
     assert!((omega_lo * RY_TO_EV - 0.082).abs() < 0.008);
     let split_free_to = interpolate_d(&epw, &crystal, &wigner, Vector3::zeros())
         .omega_thz
@@ -179,11 +165,7 @@ fn full_second_order_energy_is_physical() {
                     .total_cmp(&table.long_ev[qi * table.nmodes + b].norm_sqr())
             })
             .unwrap();
-        contributions
-            .iter()
-            .find(|entry| entry.1 == qi && entry.2 == nu)
-            .unwrap()
-            .0
+        contributions.iter().find(|entry| entry.1 == qi && entry.2 == nu).unwrap().0
     })
     .sum::<f64>();
     eprintln!("E2_near={near:.6} eV E2_full={total:.6} eV");

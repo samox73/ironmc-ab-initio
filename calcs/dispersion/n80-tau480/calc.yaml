@@ -1,0 +1,21 @@
+title: τ480 scan at 80³, x1/x2/x4
+status: open
+question: Do the successive τ differences shrink (slow LO decay from above → τ240 better) or grow (acoustic continuum from below → τ60 better) with p?
+run: ironmc dispersion point 80
+slurm:
+  partition: zen3_0512_a100x2
+  devel: true
+  ranks: 2
+  array_dirs:
+  - x1
+  - x2
+  - x4
+  rounds: 3
+blocked_by: []
+opened_at: 2026-11-24T10:33:53+01:00
+closed_at: null
+outcome: null
+notes:
+- noted_at: 2026-11-24T10:33:53+01:00
+  text: needs configs/lif-gpu-tau480.json, which does not exist yet
+derived_from: null

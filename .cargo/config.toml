@@ -1,4 +1,4 @@
-# Convergence-gate aliases (see journal.md "Plan B gate recalibration").
+# Convergence-gate aliases (see docs/journal.md "Plan B gate recalibration").
 # Tier-2 decided gates are invoked individually — never via the full suite.
 [alias]
 # E² compression gate: global budgets vs the untruncated reference, 8³ (~40 s).

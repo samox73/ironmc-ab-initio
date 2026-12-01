@@ -13,9 +13,7 @@ use std::path::PathBuf;
 const THZ_TO_MEV: f64 = RY_TO_EV / RY_TO_THZ * 1e3;
 
 fn lif(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("datasets/LiF")
-        .join(rel)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("datasets/LiF").join(rel)
 }
 
 fn main() {
@@ -34,11 +32,8 @@ fn main() {
                     if i == 0 && j == 0 && k == 0 {
                         continue;
                     }
-                    let q = Vector3::new(
-                        i as f64 / n as f64,
-                        j as f64 / n as f64,
-                        k as f64 / n as f64,
-                    );
+                    let q =
+                        Vector3::new(i as f64 / n as f64, j as f64 / n as f64, k as f64 / n as f64);
                     let ph = interpolate_d_polar(&epw, &crystal, &wigner, q);
                     for (nu, &w_thz) in ph.omega_thz.iter().enumerate() {
                         let w_mev = w_thz * THZ_TO_MEV;
@@ -66,10 +61,7 @@ fn main() {
             min_q[2]
         );
         for (q, nu, w) in below_1mev.iter().take(12) {
-            println!(
-                "   q=({:.4},{:.4},{:.4}) nu={nu} omega={w:.6} meV",
-                q[0], q[1], q[2]
-            );
+            println!("   q=({:.4},{:.4},{:.4}) nu={nu} omega={w:.6} meV", q[0], q[1], q[2]);
         }
     }
 }
