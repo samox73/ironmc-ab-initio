@@ -375,3 +375,11 @@ Reference for the result: `docs/calculations.md`. This entry records what change
 - Provisioned, not submitted: `e0-fit.tau240.n{40,60,80,100,120}` (`lif-slotmap`, 5 devel ranks) and `dispersion.tau240.n{40,80,120}` with the point lists of the first pass.
 - `journal.md` and `latex/` moved to `docs/`.
 - Not done: `vsc5/install-on-vsc5.nu` still bootstraps by rsync; the cluster checkouts must be git clones with push access for the workflow above.
+
+## e0-fit.tau240.n40 on the CPU: plateau not reached, warmup short for the order (2026-12-02)
+
+`calcs/e0-fit/tau240/n40` (640 chains, one devel leg, 9 × 10⁵ measured cycles per chain on average, slowest chain 2.7 × 10⁵): E₀ = −0.32542 ± 0.00020 eV. Warmup was 40 000 cycles, 4 % of the leg — not the reason for the missing plateau.
+
+- E₀ blocking/jackknife = 0.68, 0.80, 0.89 at blocks of 2¹³, 2¹⁴, 2¹⁵ cycles: exactly the approach of a single exponential with τ ≈ 6.9 × 10³ cycles (model fit; Jonsson's lower bound 2.3 × 10³). A plateau within 3 % needs level 2¹⁷ with 8 blocks in the slowest chain, about four devel legs. The deepest level is set by the slowest chain because levels need ≥ 8 blocks in every chain.
+- The order is still equilibrating during measurement (90.8 at the end of warmup, ≈ 95.5 from ~2.5 × 10⁵ cycles), biasing ⟨n⟩. That is not why its blocking curve is low (0.30, 0.39, 0.50 of the jackknife at 2¹³–2¹⁵; sign 0.43, 0.51, 0.59): a common drift only raises the blocking error. The cause is an autocorrelation time of several 10⁴ cycles for order and sign; a plateau would need blocks of ~10⁶ cycles. No visible effect on E₀ (late − early −0.45 ± 0.45 meV).
+- `runstats.drift` now uses the chains with at least two measured batches instead of giving up when any chain has one (deadline-truncated CPU chains fill 1–3 of their 20 batches); the verdict line states z and the resolution instead of "none".

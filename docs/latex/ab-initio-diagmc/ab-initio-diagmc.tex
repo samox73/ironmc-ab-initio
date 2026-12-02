@@ -669,6 +669,37 @@ than the correlations (trust the jackknife; the corresponding $\tau_{\mathrm{int
 lower bound); a ratio $>1$ would mean the chains are not independent or the bookkeeping
 is wrong.
 
+\paragraph{Long CPU chains: the approach to the plateau ($40^{3}$, $\tau=240$).}
+$640$ chains, $4\times10^{4}$ warmup cycles, on average $9\times10^{5}$ measured cycles per
+chain in one $10$-minute leg (the slowest chain $2.7\times10^{5}$, which limits the
+deepest level with $\geq8$ blocks in every chain to $2^{15}$ cycles). The blocking error
+of $E_{0}$ relative to the chain jackknife is $0.68$, $0.80$, $0.89$ at block lengths
+$B=2^{13}$, $2^{14}$, $2^{15}$. For a single exponential autocorrelation
+$\rho(t)=e^{-t/\tau}$ the block-mean variance is short of its plateau by
+\begin{equation}
+  \frac{\varepsilon_{B}^{2}}{\varepsilon_{\infty}^{2}}
+  =1-\frac{\tau}{B}\left(1-e^{-B/\tau}\right),
+\end{equation}
+which gives $0.65$, $0.79$, $0.89$ for $\tau=6.9\times10^{3}$ cycles: the curve is on its
+way to the jackknife value, with $\tau_{\mathrm{int}}(E_{0})\approx7\times10^{3}$ cycles
+(a one-parameter model fit, not a measured plateau; Jonsson's level gives the lower bound
+$2.3\times10^{3}$). Within $3\,\%$ of the plateau needs $B\gtrsim15\,\tau\approx10^{5}$,
+i.e.\ level $2^{17}$ with eight blocks in the slowest chain: about four such legs.
+
+The warmup is too short for the order, not too long: $\langle n\rangle$ is $90.8$ at
+the end of the warmup and settles near $95.5$ only after $\sim2.5\times10^{5}$ cycles
+(paired test: stationary from $2.3\times10^{5}$), so a quarter of the measured cycles
+carry an order bias. That drift is not what keeps the order's blocking curve below the
+jackknife: a trend common to all chains adds to the within-chain block variance, so it
+can only raise $\varepsilon_{k}$, and at $B=2^{15}$ it is a few per cent of the block
+variance. The curve is low ($0.30$, $0.39$, $0.50$ of the jackknife at
+$2^{13}$--$2^{15}$; sign $0.43$, $0.51$, $0.59$) because the order's and sign's
+autocorrelation times are several $10^{4}$ cycles, with more than one time scale; a
+plateau would need blocks of $\sim10^{6}$ cycles. The short warmup matters for the bias
+of $\langle n\rangle$ and, at deeper levels, would make the curve overshoot. $E_{0}$ is stationary
+from $2.7\times10^{4}$ cycles and its late-minus-early difference is
+$-0.45\pm0.45$~meV: no detectable effect on $E_{0}$ at the present error of $0.2$~meV.
+
 \paragraph{Files.}
 Each leg of each rank writes \texttt{diagnostics-rank\{r\}[-leg\{k\}].h5} next to its
 batch dump, also when the leg ended inside the warmup. Trace blocks restart at each leg;

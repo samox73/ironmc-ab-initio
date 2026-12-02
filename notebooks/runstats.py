@@ -135,18 +135,20 @@ def drift(r):
 
     Each chain's non-empty batches (ordered by leg, then batch) are split in two
     by position; the difference of the two ensemble means gets a delete-one-chain
-    jackknife error, which needs only the independence of chains. None when some
-    chain has a single batch.
+    jackknife error, which needs only the independence of chains. Chains with a
+    single batch (deadline-truncated CPU chains) are left out; `chains` in the
+    result is the number used. None when fewer than two chains qualify.
     """
-    position, total, per_chain = batch_position(r)
-    if per_chain.min() < 2:
-        return None
+    position, total, _ = batch_position(r)
     late = position >= total // 2
     _, c = np.unique(r.export["chain"], return_inverse=True)
+    used = np.bincount(c, weights=total >= 2) > 0
+    if used.sum() < 2:
+        return None
     halves = []
     for keep in ((position >= 0) & ~late, late):
-        halves.append([np.bincount(c, weights=x * keep) for x in (r.count, r.order, r.phase, r.a, r.b)])
-    out = {}
+        halves.append([np.bincount(c, weights=x * keep)[used] for x in (r.count, r.order, r.phase, r.a, r.b)])
+    out = {"chains": int(used.sum())}
     for name, (num, den) in {"e0": (3, 4), "sign": (2, 0), "order": (1, 0)}.items():
         full = lambda h: h[num].sum() / h[den].sum()
         without = lambda h: (h[num].sum() - h[num]) / (h[den].sum() - h[den])  # one value per dropped chain
@@ -413,10 +415,13 @@ def summary(r, target=None):
     mean, err = est["e0"]
     if d is None:
         print("E0 drift: not testable (one measured batch per chain; needs a second leg or n_batches ≥ 2)")
-    elif abs(d["e0"][0] / d["e0"][1]) > DRIFT_Z:
-        print(f"E0 drift: SIGNIFICANT ({d['e0'][0] / d['e0'][1]:+.1f} σ). More cycles do not fix this: the early part biases the mean — lengthen the warmup.")
     else:
-        print(f"E0 drift: none within ± {d['e0'][1]:.1e} eV")
+        z = d["e0"][0] / d["e0"][1]
+        subset = f" ({d['chains']} of {chains} chains have two measured batches)" if d["chains"] < chains else ""
+        if abs(z) > DRIFT_Z:
+            print(f"E0 drift: SIGNIFICANT ({z:+.1f} σ){subset}. More cycles do not fix this: the early part biases the mean — lengthen the warmup.")
+        else:
+            print(f"E0 drift: not significant ({z:+.1f} σ, resolution ± {d['e0'][1]:.1e} eV){subset}")
     if target is not None:
         if err <= target:
             print(f"E0 error: {err:.2e} ≤ target {target:.2e} eV — enough cycles")
