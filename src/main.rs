@@ -484,7 +484,10 @@ fn write_rank_dump(
 
 /// Save one leg's per-chain diagnostics (log-binned trace + blocking
 /// accumulators) next to its `RankDump`. `leg_start_cycle` is `None` for the
-/// slotmap engine, whose chains stop asynchronously.
+/// slotmap engine, whose chains stop asynchronously. Also saves the blocking
+/// accumulators (started in leg `blocking_first_leg`) for the next leg; call
+/// this before saving the checkpoint, so a crash in between only restarts them.
+#[allow(clippy::too_many_arguments)]
 fn write_diagnostics(
     out_dir: &Path,
     rank: u64,
@@ -492,14 +495,17 @@ fn write_diagnostics(
     config: &DiagConfig,
     chain_offset: u64,
     leg_start_cycle: Option<u64>,
+    blocking_first_leg: u64,
     data: &MeasurementData,
 ) -> BoxResult<()> {
+    use rmc_ab_initio::dump::BlockingCarry;
     let spc = config.steps_per_cycle.max(1);
     let attrs = rmc_diagmc::DiagnosticsAttrs {
         rank,
         leg,
         chain_offset,
         leg_start_cycle,
+        blocking_first_leg,
         warmup_cycles: config.warmup_steps.div_ceil(spc),
         steps_per_cycle: spc,
         first_fit_bin: rmc_diagmc::first_fit_bin(config.num_bins, config.max_tau, config.tau_fit)
@@ -509,6 +515,8 @@ fn write_diagnostics(
     let path = out_dir.join(rmc_ab_initio::dump::diagnostics_filename(rank, leg));
     save_bytes_atomic(&path, &rmc_diagmc::diagnostics_h5(data, &attrs)?)?;
     log::info!("wrote {}", path.display());
+    BlockingCarry { leg, first_leg: blocking_first_leg, state: data.blocking_state() }
+        .save(out_dir.join(BlockingCarry::filename(rank)))?;
     Ok(())
 }
 
@@ -522,6 +530,7 @@ fn write_leg_outputs(
     leg: u64,
     config: &DiagConfig,
     chain_offset: u64,
+    blocking_first_leg: u64,
     model: &AbInitioModel,
     output: &BatchedRunOutput,
     wall_secs: f64,
@@ -542,6 +551,7 @@ fn write_leg_outputs(
         config,
         chain_offset,
         Some(output.cycle_start),
+        blocking_first_leg,
         &output.data,
     )?;
 
@@ -650,6 +660,8 @@ fn run_flat_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     // Resume when this out-dir already holds our checkpoint; otherwise leg 0.
     std::fs::create_dir_all(&out_dir)?;
     let (resume, leg) = load_resume(&out_dir, rank, &config, chain_offset)?;
+    let (blocking, blocking_first_leg) =
+        rmc_ab_initio::dump::BlockingCarry::resume(&out_dir, rank, leg);
 
     let deadline = rmc_diagmc::run::slurm_deadline(config.end_time_margin_secs)?;
     let started = Instant::now();
@@ -662,6 +674,7 @@ fn run_flat_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
             deadline,
             resume,
             leg_cycles: (leg_cycles > 0).then_some(leg_cycles),
+            blocking,
         },
     )?;
     let wall_secs = started.elapsed().as_secs_f64();
@@ -672,6 +685,7 @@ fn run_flat_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         leg,
         &config,
         chain_offset,
+        blocking_first_leg,
         &model,
         &output,
         wall_secs,
@@ -780,15 +794,27 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
 
     std::fs::create_dir_all(&out_dir)?;
     let (resume, leg) = load_slotmap_resume(&out_dir, rank, &config, chain_offset)?;
+    let (blocking, blocking_first_leg) =
+        rmc_ab_initio::dump::BlockingCarry::resume(&out_dir, rank, leg);
 
     let started = Instant::now();
-    let leg_out = rmc_diagmc::run_leg(model.clone(), config.clone(), chain_offset, resume)?;
+    let leg_out =
+        rmc_diagmc::run_leg(model.clone(), config.clone(), chain_offset, resume, blocking)?;
     let wall_secs = started.elapsed().as_secs_f64();
 
     // This leg's samples → RankDump (for merge); every chain's final state → the
     // checkpoint (for the next leg).
     write_rank_dump(&out_dir, rank, leg, &config, &model, &leg_out.data, leg_out.steps_done)?;
-    write_diagnostics(&out_dir, rank, leg, &config, chain_offset, None, &leg_out.data)?;
+    write_diagnostics(
+        &out_dir,
+        rank,
+        leg,
+        &config,
+        chain_offset,
+        None,
+        blocking_first_leg,
+        &leg_out.data,
+    )?;
     let checkpoint_path = out_dir.join(SlotmapCheckpoint::filename(rank));
     SlotmapCheckpoint {
         config: config.clone(),
@@ -943,6 +969,8 @@ fn run_gpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     // uninterrupted run); otherwise this is leg 0 of a fresh run.
     std::fs::create_dir_all(&out_dir)?;
     let (resume, leg) = load_resume(&out_dir, rank, &config, chain_offset)?;
+    let (blocking, blocking_first_leg) =
+        rmc_ab_initio::dump::BlockingCarry::resume(&out_dir, rank, leg);
 
     let deadline = rmc_diagmc::run::slurm_deadline(config.end_time_margin_secs)?;
     let client = <SelectedRuntime as cubecl::prelude::Runtime>::client(&Default::default());
@@ -959,6 +987,7 @@ fn run_gpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
             deadline,
             resume,
             leg_cycles: (leg_cycles > 0).then_some(leg_cycles),
+            blocking,
         },
     )?;
     let wall_secs = started.elapsed().as_secs_f64();
@@ -969,6 +998,7 @@ fn run_gpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         leg,
         &config,
         chain_offset,
+        blocking_first_leg,
         &model,
         &output,
         wall_secs,

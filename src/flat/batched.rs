@@ -70,7 +70,7 @@ pub fn run_batched(
     run_batched_opts(
         model,
         cfg,
-        BatchedRunOpts { chain_offset, max_order_gpu, deadline, resume: None, leg_cycles: None },
+        BatchedRunOpts { chain_offset, max_order_gpu, deadline, ..Default::default() },
     )
 }
 
@@ -85,7 +85,7 @@ pub fn run_batched_with_deadline(
     run_batched_opts(
         model,
         cfg,
-        BatchedRunOpts { chain_offset, max_order_gpu, deadline, resume: None, leg_cycles: None },
+        BatchedRunOpts { chain_offset, max_order_gpu, deadline, ..Default::default() },
     )
 }
 
@@ -103,6 +103,9 @@ pub struct BatchedRunOpts {
     /// Cap this leg at N cycles (deterministic legs; the deadline still
     /// applies on top).
     pub leg_cycles: Option<u64>,
+    /// The previous leg's `data.blocking_state()`: the diagnostics' blocking
+    /// accumulators continue from it instead of starting empty.
+    pub blocking: Option<rmc_diagmc::BlockingState>,
 }
 
 impl Default for BatchedRunOpts {
@@ -113,6 +116,7 @@ impl Default for BatchedRunOpts {
             deadline: None,
             resume: None,
             leg_cycles: None,
+            blocking: None,
         }
     }
 }
@@ -160,7 +164,8 @@ pub fn run_batched_opts(
     cfg: &DiagConfig,
     opts: BatchedRunOpts,
 ) -> Result<BatchedRunOutput> {
-    let BatchedRunOpts { chain_offset, max_order_gpu, deadline, resume, leg_cycles } = opts;
+    let BatchedRunOpts { chain_offset, max_order_gpu, deadline, resume, leg_cycles, blocking } =
+        opts;
     validate_batched(cfg)?;
     let n_chains = cfg.chains as usize;
     let n_updates = if cfg.fixed_tau { 3 } else { 4 };
@@ -227,6 +232,7 @@ pub fn run_batched_opts(
                 cfg.tau_fit,
             )
             .with_diagnostics(chain_offset + local as u64)
+            .continue_blocking(blocking.as_ref())
         })
         .collect();
     let mut update_stats: Vec<UpdateStatEntry> = updates[0]

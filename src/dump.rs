@@ -20,6 +20,7 @@ type BoxResult<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const DUMP_MAGIC: &[u8; 8] = b"RMCDUMP\0";
 const CKPT_MAGIC: &[u8; 8] = b"RMCCKPT\0";
 const SLOT_CKPT_MAGIC: &[u8; 8] = b"RMCSCKP\0";
+const BLOCKING_MAGIC: &[u8; 8] = b"RMCBLCK\0";
 const FORMAT_VERSION: u32 = 1;
 
 fn write_header(writer: &mut impl std::io::Write, magic: &[u8; 8]) -> BoxResult<()> {
@@ -105,6 +106,55 @@ impl RankDump {
         let mut reader = std::io::BufReader::new(file);
         check_header(&mut reader, DUMP_MAGIC, "RankDump")?;
         Ok(bincode::deserialize_from(&mut reader)?)
+    }
+}
+
+/// The diagnostics' blocking accumulators after a leg, read by the next leg so
+/// blocks continue across the boundary (a block of 2^k cycles then no longer
+/// has to fit into one leg). A file of its own beside the checkpoint, so
+/// checkpoints written before it existed still resume; a missing or stale
+/// file only restarts the accumulators.
+#[derive(Serialize, Deserialize)]
+pub struct BlockingCarry {
+    /// Leg that wrote this file; must equal the checkpoint's.
+    pub leg: u64,
+    /// Leg in which the accumulators were started.
+    pub first_leg: u64,
+    pub state: rmc_diagmc::BlockingState,
+}
+
+impl BlockingCarry {
+    pub fn filename(rank: u64) -> String {
+        format!("blocking-rank{rank}.bin")
+    }
+
+    pub fn save(&self, path: impl AsRef<Path>) -> BoxResult<()> {
+        save_atomic(path.as_ref(), BLOCKING_MAGIC, self)
+    }
+
+    /// The state to continue leg `leg` from, with the leg it started in;
+    /// `(None, leg)` when there is nothing valid to continue.
+    pub fn resume(dir: &Path, rank: u64, leg: u64) -> (Option<rmc_diagmc::BlockingState>, u64) {
+        let path = dir.join(Self::filename(rank));
+        let load = || -> BoxResult<Self> {
+            let mut reader = std::io::BufReader::new(std::fs::File::open(&path)?);
+            check_header(&mut reader, BLOCKING_MAGIC, "BlockingCarry")?;
+            Ok(bincode::deserialize_from(&mut reader)?)
+        };
+        if leg == 0 || !path.exists() {
+            return (None, leg);
+        }
+        match load() {
+            Ok(carry) if carry.leg + 1 == leg => (Some(carry.state), carry.first_leg),
+            Ok(carry) => {
+                log::warn!("{}: written by leg {}; blocking restarts", path.display(), carry.leg);
+                (None, leg)
+            }
+            Err(error) => {
+                log::warn!("{}: {error}; blocking restarts", path.display());
+                (None, leg)
+            }
+        }
     }
 }
 

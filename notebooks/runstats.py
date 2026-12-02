@@ -46,11 +46,20 @@ def load_diagnostics(paths):
         with h5py.File(path) as f:
             leg = {key: f["blocking"][key][:] for key in f["blocking"]}
             leg |= {key: int(f.attrs[key]) for key in ("rank", "leg", "warmup_cycles", "steps_per_cycle")}
+            # Blocking moments cover legs first..=leg (files without the attribute: their own leg).
+            leg["blocking_first_leg"] = int(f.attrs.get("blocking_first_leg", leg["leg"]))
             leg |= {"chain": f["chain"][:], "cycles": f["cycles"][:]}
             leg |= {"trace": f["trace/sums"][:], "start": f["trace/start"][:]}
             leg["fields"] = [name.decode() for name in f["trace"].attrs["fields"]]
         legs.append(leg)
     legs.sort(key=lambda leg: (leg["rank"], leg["leg"]))
+    # A file whose accumulators were continued supersedes the files of the legs it covers:
+    # walking back from a rank's last leg, keep a file and skip to the leg before its first.
+    wanted = {}
+    for leg in reversed(legs):
+        leg["blocking_live"] = leg["leg"] <= wanted.get(leg["rank"], leg["leg"])
+        if leg["blocking_live"]:
+            wanted[leg["rank"]] = leg["blocking_first_leg"] - 1
     done = {}
     for leg in legs:
         leg["offset"] = np.array([done.get(chain, 0) for chain in leg["chain"]])
@@ -267,6 +276,8 @@ def chain_levels(legs):
     out |= {key: np.zeros(shape + (4,)) for key in ("sum", "first", "last")}
     out |= {key: np.zeros(shape + (4, 4)) for key in ("outer", "lag")}
     for leg in legs:
+        if not leg["blocking_live"]:
+            continue
         rows, k = np.searchsorted(chains, leg["chain"]), leg["n"].shape[1]
         for key, target in out.items():
             target[leg["leg"], rows, :k] = leg[key]

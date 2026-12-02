@@ -75,9 +75,15 @@ fn resumed_legs_match_uninterrupted_run() {
         client.clone(),
         &model,
         &cfg,
-        DeviceRunOpts { resume: Some((leg1.cycles_done, leg1.chains.clone())), ..opts() },
+        DeviceRunOpts {
+            resume: Some((leg1.cycles_done, leg1.chains.clone())),
+            blocking: Some(leg1.data.blocking_state()),
+            ..opts()
+        },
     )
     .unwrap();
+    // The blocking accumulators continue across the leg boundary.
+    assert_eq!(leg2.data.blocking_state(), full.data.blocking_state());
     assert_eq!(leg2.cycles_done, 620);
     assert_eq!(leg1.steps_done + leg2.steps_done, full.steps_done);
 

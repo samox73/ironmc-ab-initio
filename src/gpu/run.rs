@@ -301,6 +301,9 @@ pub struct DeviceRunOpts {
     /// Cap this leg at N cycles (deterministic legs; the deadline still
     /// applies on top).
     pub leg_cycles: Option<u64>,
+    /// The previous leg's `data.blocking_state()`: the diagnostics' blocking
+    /// accumulators continue from it instead of starting empty.
+    pub blocking: Option<rmc_diagmc::BlockingState>,
 }
 
 impl Default for DeviceRunOpts {
@@ -313,6 +316,7 @@ impl Default for DeviceRunOpts {
             deadline: None,
             resume: None,
             leg_cycles: None,
+            blocking: None,
         }
     }
 }
@@ -333,6 +337,7 @@ pub fn run_device<R: Runtime>(
         deadline,
         resume,
         leg_cycles,
+        blocking,
     } = opts;
     assert!(cycles_per_launch > 0);
     crate::flat::batched::validate_batched(cfg)?;
@@ -387,7 +392,9 @@ pub fn run_device<R: Runtime>(
                 cfg.tau_fit,
             );
             if local < DIAGNOSTIC_CHAINS {
-                measurement.with_diagnostics(chain_offset + local as u64)
+                measurement
+                    .with_diagnostics(chain_offset + local as u64)
+                    .continue_blocking(blocking.as_ref())
             } else {
                 measurement
             }

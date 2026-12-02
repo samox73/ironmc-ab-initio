@@ -190,6 +190,7 @@ fn diagnostics_file_matches_report_and_survives_warmup_only_leg() {
         leg: 0,
         chain_offset: 0,
         leg_start_cycle: Some(cycle_start),
+        blocking_first_leg: 0,
         warmup_cycles: cfg.warmup_steps.div_ceil(cfg.steps_per_cycle),
         steps_per_cycle: cfg.steps_per_cycle,
         first_fit_bin: rmc_diagmc::first_fit_bin(cfg.num_bins, cfg.max_tau, cfg.tau_fit) as u64,

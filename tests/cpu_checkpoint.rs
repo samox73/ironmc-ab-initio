@@ -69,11 +69,17 @@ fn resumed_legs_match_uninterrupted_run() {
     let leg2 = run_batched_opts(
         &model,
         &cfg,
-        BatchedRunOpts { resume: Some((leg1.cycles_done, leg1.chains.clone())), ..base_opts() },
+        BatchedRunOpts {
+            resume: Some((leg1.cycles_done, leg1.chains.clone())),
+            blocking: Some(leg1.data.blocking_state()),
+            ..base_opts()
+        },
     )
     .unwrap();
     assert_eq!(leg2.cycles_done, 620);
     assert_eq!(leg1.steps_done + leg2.steps_done, full.steps_done);
+    // The blocking accumulators continue across the leg boundary.
+    assert_eq!(leg2.data.blocking_state(), full.data.blocking_state());
 
     // Bit-identical trajectories: final chain states equal exactly.
     assert_eq!(leg2.chains, full.chains);

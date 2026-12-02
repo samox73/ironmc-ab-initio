@@ -226,7 +226,9 @@ reference; this file only defines the words.
 \term{Leg} One checkpointed segment of a run (one job between two restarts), as in a leg
   of a journey or relay. Leg $k$ of rank $r$ continues the same chains and writes
   \texttt{batches-rank\{r\}-leg\{k\}.bin}; legs of one chain are correlated, ranks are
-  not.
+  not. The blocking accumulators are handed from leg to leg
+  (\texttt{blocking-rank\{r\}.bin}), so a split run has the same blocking moments as an
+  uninterrupted one.
 
 \term{Batch (\texttt{n\_batches})} A contiguous block of measurements forming one
   jackknife unit. Under deadline truncation the batch pooling still guarantees

@@ -696,13 +696,38 @@ variance. The curve is low ($0.30$, $0.39$, $0.50$ of the jackknife at
 $2^{13}$--$2^{15}$; sign $0.43$, $0.51$, $0.59$) because the order's and sign's
 autocorrelation times are several $10^{4}$ cycles, with more than one time scale; a
 plateau would need blocks of $\sim10^{6}$ cycles. The short warmup matters for the bias
-of $\langle n\rangle$ and, at deeper levels, would make the curve overshoot. $E_{0}$ is stationary
+of $\langle n\rangle$ and, at deeper levels, would make the curve overshoot. Eight blocks of length $B$ in every chain need
+\begin{equation}
+  T\geq 8B\gtrsim 80\,\tau
+\end{equation}
+measured cycles in the slowest chain for a curve within $5\,\%$ of the plateau
+($B\geq10\,\tau$). With $\tau\approx5\times10^{4}$ cycles for the order this is
+$B=2^{19}$--$2^{20}$ and $4$--$8\times10^{6}$ cycles per chain, five to six hours for
+the slowest chain ($\approx3\times10^{4}$ cycles per minute).
+
+\paragraph{Blocking across legs.}
+A checkpoint restores the diagram and the random-number stream, so the Markov chain and
+every estimator built from the batch sums are the same whether a run is one leg or many.
+The blocking accumulator is the one piece of statistics with memory beyond a sum: level
+$k$ holds, besides its moments, one unpaired block mean waiting for its partner. If the
+accumulator starts empty in each leg, these partial blocks are lost at every boundary and
+no block can be longer than a leg; summing the legs' moments adds blocks at the levels
+that fit into a leg but never creates a deeper one (with $10$-minute legs the limit was
+$B=2^{18}$ here). The accumulators are therefore saved at the end of a leg
+(\texttt{blocking-rank\{r\}.bin}, next to the checkpoint) and continued by the next one,
+which makes the blocking moments of a split run identical to those of an uninterrupted
+run; the four legs of this calculation that predate the change stay limited to their own
+length. The trace is still recorded per leg and regridded offline.
+$E_{0}$ is stationary
 from $2.7\times10^{4}$ cycles and its late-minus-early difference is
 $-0.45\pm0.45$~meV: no detectable effect on $E_{0}$ at the present error of $0.2$~meV.
 
 \paragraph{Files.}
 Each leg of each rank writes \texttt{diagnostics-rank\{r\}[-leg\{k\}].h5} next to its
-batch dump, also when the leg ended inside the warmup. Trace blocks restart at each leg;
+batch dump, also when the leg ended inside the warmup. Its blocking moments cover the
+legs \texttt{blocking\_first\_leg} to $k$ (a root attribute), so the analysis uses a
+rank's last file and, if that one does not reach back to leg $0$, the last file before
+its first leg, and so on. Trace blocks restart at each leg;
 offline they are placed at the leg's cycle offset and summed per chain on one run-global
 logarithmic grid, which removes the bursts of very short blocks at each leg start. \texttt{export} converts the batch
 dumps to one HDF5 file with one row per batch. The analysis is

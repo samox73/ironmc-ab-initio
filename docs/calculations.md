@@ -16,7 +16,7 @@ calcs/<group>/…/<name>/
   results/        what the jobs produce
     merged.json, run-metadata.json, result-rank<r>-leg<l>.json
     batches.h5, diagnostics-rank<r>-leg<l>.h5      (gitignored)
-    batches-rank<r>-leg<l>.bin, checkpoint-rank<r>.bin   (gitignored, stay on the cluster)
+    batches-rank<r>-leg<l>.bin, checkpoint-rank<r>.bin, blocking-rank<r>.bin   (gitignored, stay on the cluster)
 ```
 
 The id is the path with dots: `guards.n40-free` is `calcs/guards/n40-free`. Groups nest to any depth (`e0-fit.tau240.n80`). A directory is either a group or a calculation. `jobs` and `results` are reserved names. Name a calculation after the question it answers; the engine is not part of the id (`calc list` shows it).
