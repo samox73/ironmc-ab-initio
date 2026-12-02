@@ -118,11 +118,12 @@ export def merge [
     (^($CUDA_TARGET_DIR | path join release rmc-ab-initio) merge --out $out ...$dumps)
 }
 
-# CUDA parity: the engine parity suite (tests/gpu_engine_parity.rs) on this node's GPU.
+# The GPU test suites on this node's GPU: engine parity (tests/gpu_engine_parity.rs)
+# and checkpoint resume (tests/gpu_checkpoint.rs).
 export def parity [] {
     cuda load
     cd $ROOT
-    cargo test --release -p rmc-ab-initio --features gpu-cuda --target-dir $CUDA_TARGET_DIR --test gpu_engine_parity -- --nocapture
+    cargo test --release -p rmc-ab-initio --features gpu-cuda --target-dir $CUDA_TARGET_DIR --test gpu_engine_parity --test gpu_checkpoint -- --nocapture
 }
 
 # Vertex-table GPU-fill parity on this node's GPU: the Fourier fill (`--device gpu`)
