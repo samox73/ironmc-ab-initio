@@ -1,0 +1,15 @@
+
+running 2 tests
+test resumed_legs_match_uninterrupted_run ... ok
+test extending_max_steps_matches_fresh_long_run ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.31s
+
+
+running 3 tests
+test device_deadline_truncates_between_segments ... ok
+test device_chain_offset_matches_full_run ... ok
+test kernel_matches_flat_driver_on_cpu_runtime ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.34s
+

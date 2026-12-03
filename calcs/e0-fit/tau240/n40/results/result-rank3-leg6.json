@@ -1,0 +1,24 @@
+{
+  "code": "2dea9e4a2-dirty+ironmc-daef4fd0a",
+  "complete": false,
+  "leg": 6,
+  "out_dir": "/gpfs/data/fs72870/samuel_soap/ironmc-ab-initio/calcs/e0-fit/tau240/n40/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.3250625864505618,
+      "stderr": 0.0004673032831180445
+    },
+    "mean_order": {
+      "mean": 95.79153482402117,
+      "stderr": 0.3441441326894941
+    },
+    "sign": {
+      "mean": 0.9303567692829549,
+      "stderr": 0.003827902136470913
+    },
+    "steps_done": 1093222400
+  },
+  "steps_done": 1093222400,
+  "steps_per_sec": 2040534.9172194696,
+  "wall_secs": 535.752851262
+}

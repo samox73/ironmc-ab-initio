@@ -1,0 +1,13 @@
+title: ''
+status: open
+question: GPU engine parity and checkpoint resume, including the blocking hand-over
+run: ironmc gpu parity
+slurm:
+  partition: zen3_0512_a100x2
+  devel: true
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-02T16:06:58+01:00
+closed_at: null
+outcome: null
+notes: []

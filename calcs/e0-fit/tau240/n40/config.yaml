@@ -8,7 +8,7 @@ tau_fit: 120.0
 seed: 8
 chains: 128
 max_steps: 100000000
-warmup_steps: 400000
+warmup_steps: 3000000
 steps_per_cycle: 10
 n_batches: 20
 fixed_tau: true

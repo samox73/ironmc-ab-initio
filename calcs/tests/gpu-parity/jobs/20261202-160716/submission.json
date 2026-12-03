@@ -1,0 +1,11 @@
+{
+  "job_id": "9011563",
+  "submitted_at": "2026-12-02T16:08:36+01:00",
+  "commit": "2dea9e4",
+  "dirty": false,
+  "config": null,
+  "config_sha256": null,
+  "body": "ironmc gpu parity",
+  "points": null,
+  "after": null
+}
