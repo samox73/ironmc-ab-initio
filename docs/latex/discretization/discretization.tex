@@ -1,0 +1,67 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{bm}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\kv}{\mathbf{k}}
+\newcommand{\qv}{\mathbf{q}}
+
+\title{\texttt{rmc-ab-initio}: grid discretization\\ and the thermodynamic limit}
+\author{Samuel Recker}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Discretization, compression, and the thermodynamic limit}
+\label{sec:discretization}
+
+The object the sampler actually solves is not the continuum polaron Hamiltonian but its
+restriction $\hat H_{n}$ to a uniform $n^{3}$ Brillouin-zone grid shared by electrons and
+phonons. The grid is closed under momentum addition, so every diagram's momentum
+bookkeeping stays on it; the per-arc momentum measure is the lattice normalization
+$\frac{1}{N_{q}}\sum_{\qv\neq\Gamma}$ with $N_{q}=n^{3}$ (matching the standard
+first-principles self-energy convention), and the DiagMC solves each $\hat H_{n}$
+\emph{numerically exactly}. All physical statements are then statements about the sequence
+$E_{0}(n)$: because the discrete sum underweights the $1/q^{2}$ polar region within a
+$1/n$-neighbourhood of $\Gamma$, $E_{0}(n)$ converges from above with a leading error
+linear in $1/n$, and the thermodynamic limit is read off a $1/n\to0$ extrapolation
+over a ladder of grids --- the same methodology as FEP-DMC, whose
+LiF benchmarks are $E_{0}(20^{3})=-0.248$~eV and $-0.408$~eV extrapolated.
+
+\paragraph{The LiF ladder and its error budget.} Banked rungs: $\tau=60$~eV$^{-1}$ at $n=20,32,40,50,60,80,100,120$ and $\tau=240$~eV$^{-1}$ at $n=20,40,60,80,100,120$ (runbook \texttt{notebooks/LiF-e0-gamma-extrapolation.ipynb}). Only the leading $u=1/n$ term has a physical origin (the missing $\Gamma$ cell), so the model $E_{0}(u)=E_{\infty}+Cu+Du^{2}$ is fitted by weighted least squares, and the spread over fit models and windows is quoted as a separate systematic. For $\tau=240$ the quadratic fit over all rungs gives $E_{\infty}=-0.4063\pm0.0006$~eV ($\chi^{2}_{\mathrm{red}}=1.4$). Acceptable alternatives ($\chi^{2}_{\mathrm{red}}\le2.2$, own error $\le2$~meV: linear from $n\ge40$, linear through the three largest grids as in FEP-DMC, quadratic from $n\ge40$) span $-0.4064\ldots-0.4048$~eV, i.e.\ a fit-model systematic of $\pm0.8$~meV. Underdetermined fits (cubic on five points, own error $\approx6$~meV) are uninformative rather than competing models, and are excluded. An independent route agrees: the $\tau$ shift $E_{0}(\tau240)-E_{0}(\tau60)$ is $n$-independent for $n\ge40$ ($-2.83\pm0.13$~meV), and adding it to the better-conditioned eight-rung $\tau60$ quadratic fit ($-0.4030\pm0.0002$~eV) gives $-0.4058$~eV. The compression systematic $\Delta_{\mathrm{rank}}(800)=+0.5\pm0.3$~meV (at $20^{3}$) is below the fit-model systematic. The $\tau$ systematic is certified by a $\tau=480$~eV$^{-1}$ guard at $n=120$ (pending). Current quote: $E_{\infty}=-0.4063\pm0.0010$~eV (stat.\ and fit model combined), before the $\tau$ guard.
+
+\paragraph{Compression as a controlled, quoted approximation.}
+The short-range vertex is compressed to a global rank budget (the largest singular values
+across all band pairs); the long-range polar term is always exact. The acceptance
+criterion is \emph{never} element-wise reconstruction error --- it is convergence of the
+physical observable, certified in the sampler itself:
+\[
+  \Delta_{\mathrm{rank}} \;=\; E_{0}(\text{budget}) - E_{0}(\text{uncompressed}),
+\]
+measured by two otherwise-identical DMC runs and quoted as a systematic error alongside
+the statistical one on every production result. Two empirical lessons fixed this
+protocol. First, the cheap proxy --- the second-order energy $E^{(2)}$ at $\kv=\Gamma$ ---
+systematically \emph{overestimates} the true sampler systematic by a factor of $3$--$10$,
+because the sampler averages the compression error over the whole zone while the proxy
+probes a single $\kv$-row; the proxy is useful for scanning, but only the in-sampler
+measurement decides. Second, convergence with the global budget is \emph{non-monotonic}
+(singular values rank global tensor weight, not importance for a given observable), so
+``two nearby budgets agree'' is not evidence of convergence --- only the comparison
+against the uncompressed vertex is. For the current LiF dataset the certified production
+budget is $800$ of $1600$ components with $\Delta_{\mathrm{rank}}=1.0\pm0.8$~meV; the
+FEP-DMC-sized budget ($\approx300$) measured a genuine $4.6\pm0.8$~meV and was rejected.
+
+\paragraph{Dataset provenance.}
+The DFPT/Wannier inputs use $8\times8\times8$ coarse $k$- and $q$-grids, matching FEP-DMC's
+LiF setup. Upgrading from the initial $6\times6\times6$ deepened $E_{0}(8^{3})$ by
+$\sim11$~meV --- a pure interpolation-quality correction, worth recording because it is the
+same order as the compression and statistical errors being controlled above. One physical
+subtlety appeared with the finer grid: it contains the $W$ star, where the two lowest
+conduction bands are exactly degenerate, making per-band comparisons gauge-ambiguous
+there (the round-trip validation skips those points; the sampler itself is unaffected,
+since it consumes gauge-invariant $|g|^{2}$ combinations).
+
+\end{document}

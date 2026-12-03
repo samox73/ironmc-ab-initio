@@ -1,0 +1,456 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{bm}
+\usepackage{tikz}
+\usepackage[hidelinks]{hyperref}
+
+\title{\texttt{rmc-ab-initio}: error analysis}
+\author{Samuel Recker}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Error analysis: warmup trace, blocking, and $\hat R$}
+\label{sec:error-analysis}
+The batch jackknife gives an honest error bar only if every batch is longer than the
+autocorrelation time and the warmup removed the initial transient. Neither can be checked
+from the batch sums alone, so every chain additionally records two fixed-size diagnostics
+(on the GPU engine: the first $1024$ chains of each rank). They only observe the chain:
+the trajectory, the random-number draws and all estimators are unchanged, and the batch
+dumps are byte-identical with and without them.
+
+\paragraph{Per-cycle observables.}
+With $\Theta=[\mathrm{bin}(\tau)\ge\texttt{first\_fit\_bin}]$ (always $1$ at fixed $\tau$)
+each cycle contributes
+\begin{equation}
+  x=(n,\ \mathrm{Re}\,\varphi,\ A,\ B),\qquad
+  A=\mathrm{Re}\,\varphi\;E_{\mathrm{loc}}\,\Theta,\qquad
+  B=\mathrm{Re}\,\varphi\;\Theta,\qquad
+  \hat E_{0}=\frac{\sum A}{\sum B},
+\end{equation}
+so the thermodynamic estimator is a ratio of two means of components of $x$.
+
+\paragraph{Log-binned trace.}
+Over \emph{all} cycles of a leg, warmup included, the sums of
+$(1,n,\mathrm{Re}\,\varphi,\mathrm{Im}\,\varphi,\tau,A,B)$ are accumulated in blocks
+whose length grows geometrically with the cycle index, $8$ blocks per octave: cycle $c$
+lies in octave $j=\lfloor\log_{2}(c+1)\rfloor$, sub-block
+$\lfloor 8\,(c+1-2^{j})/2^{j}\rfloor$. Memory is $O(\log N)$ per chain and the relative
+time resolution is a constant $1/8$, which is the natural resolution for a relaxation
+transient. The ensemble average of a block over chains, plotted against the cycle,
+shows the equilibration of $\langle n\rangle$, $\langle\mathrm{Re}\,\varphi\rangle$ and
+$E_{0}$ directly, with the scatter between chains as its error. 
+
+\paragraph{Warmup verdict: paired test against the late-run reference.}
+The question ``how much of the warmup was needed'' is answered by a test, not a
+heuristic. For an observable $y=\sum\mathrm{num}/\sum\mathrm{den}$ (order: $n$ over the
+cycle count; $E_{0}$: $A$ over $B$), every chain $c$ gets its own reference $R_{c}$ from
+its blocks in the second half of the run. For each earlier trace block $t$,
+\begin{equation}
+  d_{c,t}=\frac{\mathrm{num}_{c,t}-R_{c}\,\mathrm{den}_{c,t}}{\overline{\mathrm{den}}_{t}},
+  \qquad
+  z_{t}=\frac{\bar d_{t}}{s_{t}/\sqrt{C_{t}}},
+\end{equation}
+with $\bar d_{t}$ and $s_{t}$ the mean and standard deviation of $d_{c,t}$ over the
+$C_{t}$ chains. Because the chains are independent, $z_{t}$ follows a Student
+distribution with $C_{t}-1$ degrees of freedom once block $t$ is stationary, for any
+autocorrelation time, and pairing with the chain's own reference carries the reference's
+error along. Blocks with $|z_{t}|$ above the two-sided $1\,\%$ quantile,
+Bonferroni-corrected for the number of blocks, are flagged; the needed warmup is the end
+of the last flagged block. Assumptions: the second half of the run is stationary (the
+test is blind to slower drifts); the ratio is linearized to first order in the block's
+relative fluctuation of the denominator; the $d_{c,t}$ are close enough to Gaussian for
+the Student quantile, which fails for the nearly two-valued sign in short blocks with
+few chains (isolated flagged blocks there are not evidence). A bias below a block's own
+chain-to-chain error is not detected, so the verdict is a lower bound that sharpens with
+the number of chains. A first application (LiF, $20^{3}$, $\tau=60$~eV$^{-1}$, slotmap
+engine, $14$ chains, $2\times10^{5}$ measured cycles per chain) gives stationarity of
+$\langle n\rangle$ from cycle $\approx10^{3}$ and of $E_{0}$ from cycle
+$\approx6\times10^{2}$, against a configured warmup of $10^{4}$ cycles; with $14$ chains
+this bounds the needed warmup only from below.
+
+An earlier version used a weighted MSER statistic (the truncation minimizing the
+weighted variance of the remaining blocks over the squared remaining weight). On
+log-spaced blocks it is biased towards late truncation: for stationary data each block
+contributes the same expected amount to the numerator, so dropping an early, short block
+lowers the numerator by a constant while the denominator barely changes. Its minimum
+then sits at the edge of the allowed range, as it did on the run above. It was removed.
+
+\paragraph{Blocking.}
+Over the measured cycles, the chain keeps Flyvbjerg--Petersen blocking moments of the
+vector $x$: level $k$ holds the averages of $2^{k}$ consecutive cycles, built online by
+pair-averaging level $k-1$, and stores the count $n_{k}$, $S=\sum x$,
+$Q=\sum x\,x^{\top}$, the lag-one sum $L=\sum_{i}x_{i}\,x_{i+1}^{\top}$ and the first and
+last values $F$, $E$. Any scalar $z=w^{\top}x$ is then analysed offline:
+\begin{equation}
+  \bar z=\frac{w^{\top}S}{n},\qquad
+  \hat\sigma^{2}=\frac{w^{\top}Q\,w}{n}-\bar z^{2},\qquad
+  \hat\gamma=\frac{1}{n}\Bigl[w^{\top}L\,w-\bar z\,w^{\top}(2S-E-F)+(n-1)\,\bar z^{2}\Bigr],
+\end{equation}
+with the naive error estimate $\varepsilon_{k}^{2}=\hat\sigma_{k}^{2}/(n_{k}-1)$ at level
+$k$. $\varepsilon_{k}$ grows with $k$ while blocks are correlated and is flat once the
+block length exceeds the autocorrelation time; the plateau is the error of the mean, and
+$\tau_{\mathrm{int}}=\varepsilon_{\mathrm{plateau}}^{2}/(2\,\varepsilon_{0}^{2})$ in
+cycles. Independent chains are pooled per level with weights $(N_{c}/N)^{2}$. Storing the
+full second moments of $x$ instead of one scalar per observable is what allows the ratio
+to be treated after the fact.
+
+\paragraph{Linearized ratio.}
+For $\hat E_{0}=\bar A/\bar B$ the delta method gives, to first order in the relative
+fluctuations of $\bar A$ and $\bar B$,
+\begin{equation}
+  \hat E_{0}-E_{0}\simeq\frac{1}{\bar B}\,\overline{(A-E_{0}B)},\qquad
+  w=\frac{(0,\ 0,\ 1,\ -\hat E_{0})}{\bar B},
+\end{equation}
+with $\hat E_{0}$ and $\bar B$ taken from the pooled data. The error of the ratio is the
+blocking error of this one linear combination. The approximation is controlled by
+$\sigma_{\bar B}/\bar B\ll1$, i.e.\ by a well-resolved average sign in the fit window; it
+degrades together with the sign problem, exactly where the jackknife does too.
+
+\paragraph{Automatic plateau (Jonsson).}
+Instead of reading the plateau by eye, Jonsson's criterion (Phys.\ Rev.\ E \textbf{98},
+043304 (2018)) tests whether the lag-one autocorrelation of the blocked series is
+compatible with zero at all levels from $j$ upward: with $K$ levels,
+$M_{j}=\sum_{k=j}^{K-1}n_{k}\,(\hat\gamma_{k}/\hat\sigma_{k}^{2})^{2}$ is compared with the
+$0.99$ quantile of $\chi^{2}_{K-j}$, and the smallest passing $j$ is used with
+$\varepsilon^{2}=\hat\sigma_{j}^{2}/n_{j}$. For $C$ independent chains the $M_{j}$ add and
+the reference distribution is $\chi^{2}_{C(K-j)}$. Two caveats: online blocking keeps
+only completed pairs, so with $N$ not a power of two the deep levels deviate slightly
+from the setting of the theorem, and levels with fewer than $8$ values are discarded.
+The paper's reference script indexes its quantile table as $\chi^{2}_{j+1}$ for $M_{j}$
+instead. On AR(1) series of $2^{18}$ values ($300$ repetitions each) the two conventions
+select levels within $0.5$ of each other and errors within $1\,\%$, so the indexing is
+immaterial. Both underestimate the error, by $2\,\%$, $4\,\%$ and $9\,\%$ for
+$\rho=0.5$, $0.9$, $0.99$ ($\tau_{\mathrm{int}}=1.5$, $9.5$, $99.5$): the criterion stops
+at the first level whose residual correlation is not \emph{detectable}, not where it is
+absent. This is a property of the method, not a controlled error; when the selected
+level lies on a visibly rising curve the plateau is read off the plot.
+The blocking error of $E_{0}$ must agree with the batch-jackknife error; a clearly larger
+blocking error means the batches are too short.
+
+\paragraph{Split-$\hat R$ on batch means.}
+Between-chain consistency is checked with the rank-normalized split-$\hat R$ of Vehtari
+\emph{et al.}\ (bulk and folded variants), applied to a chains $\times$ draws array whose
+draws are per-chain batch means (the exported batches when there are at least $8$ per
+chain, otherwise the $8$ equal sub-blocks of the last complete trace octave). Batch
+means are used because single cycles are strongly autocorrelated and, for $E_{0}$, the
+per-cycle ratio is undefined. $\hat R<1.01$ is the working threshold, but it presumes many draws: for $C$ chains of
+$D$ independent stationary draws, split-$\hat R$ compares $2C$ half-chains of $D/2$ draws
+and scatters around $1$ with standard deviation
+\begin{equation}
+  \sigma_{\hat R}\approx\frac{1}{D}\sqrt{\frac{2}{2C-1}},
+\end{equation}
+from $\hat R^{2}\approx1+(F-1)\,2/D$ with $F$ the between-to-within variance ratio and
+$\mathrm{Var}\,F\approx2/(2C-1)$. For $14$ chains of $20$ batches this is $0.014$, so
+values up to $\approx1.04$ carry no information there; an excess is taken seriously only
+above $\max(1.01,\,1+3\,\sigma_{\hat R})$. $\hat R$ detects chains
+that have not forgotten their (identical) initial state relative to the within-chain
+spread; it cannot detect a transient common to all chains, which is what the trace is
+for.
+
+\paragraph{Many short chains: what the diagnostics can and cannot say.}
+The GPU ensemble is the opposite limit of the CPU one: $16384$ chains, each measured for
+only a few autocorrelation times. First application: $20^{3}$, fixed $\tau=240$,
+\texttt{lif-gpu} ($1.2\times10^{5}$ warmup and $10^{5}$ measured cycles of $10$ steps,
+five $10$-minute legs, three of them measuring; one batch per chain and leg). Three
+consequences.
+
+(i) \emph{Batches of one chain are not independent.} The means of one chain over
+consecutive legs ($\approx4\times10^{4}$ cycles each) correlate with coefficient $0.46$
+(order), $0.37$--$0.43$ (sign), $0.09$ ($E_{0}$), i.e.\ the order has an
+autocorrelation time of order $10^{4}$ cycles. A jackknife over all batches therefore
+underestimates the error; the jackknife over \emph{chains} (each chain's legs summed
+first) uses only the independence of chains and is the valid one:
+$E_{0}=-0.25134\pm0.000086$~eV instead of $\pm0.000080$ ($+7.5\,\%$), and $+28\,\%$ for
+order and sign. With one batch per leg the correction grows with the number of legs.
+\texttt{merge} therefore sums the legs of a rank batch by batch before the jackknife
+(batch $i$ of every leg holds the same chains), so a replicate is a fixed group of chains
+over the whole run; with one batch per chain this is the chain jackknife, and a
+single-leg merge is unchanged. This error stays the right one however long the run is:
+it assumes nothing about the autocorrelation time, and with $C$ replicates its own
+relative uncertainty is $1/\sqrt{2(C-1)}$, i.e.\ $0.55\,\%$ for $C=16384$. Cutting each
+chain into $m$ batches can only lower that to $1/\sqrt{2(Cm-1)}$, and only if the batches
+are much longer than the autocorrelation time; otherwise it biases the error low. That
+trade is worth making for few chains ($C=14$: $20\,\%$), where the blocking plateau must
+then confirm the batch length, and never for thousands.
+
+(ii) \emph{Per-chain blocking and $\hat R$ are outside their range of validity.} Blocking
+needs blocks much longer than the autocorrelation time with several blocks per chain;
+here the deepest usable level ($2^{13}$ cycles, $\geq8$ blocks per chain) is still on
+the rising part of $\varepsilon_{k}$ for all three observables, Jonsson's automatic level
+is premature, and the blocking error is $0.76$ ($E_{0}$) and $0.41$ (sign) of the batch
+jackknife. Likewise $\hat R=1.94$ (order), $1.32$ ($E_{0}$), $1.03$ (sign) on eight
+sub-blocks spanning $1.6\times10^{4}$ cycles says that a single chain does not explore
+the distribution within that window (within-window variance $\ll$ stationary variance),
+which is true and harmless for an ensemble average: its mean is unbiased as soon as every
+chain is a draw from the stationary distribution, mixed or not. The null scatter above
+assumes independent draws and does not apply. In this limit the informative tests are
+those that use only the independence of chains: the paired warmup test and the per-leg
+ensemble means.
+
+$\hat R$ is a stopping rule for the other limit. For a stationary chain of length $T$
+with $\mathrm{Var}(\bar x)=2\tau_{\mathrm{int}}\sigma^{2}/T$ the split statistic is
+$\hat R\approx1+4\tau_{\mathrm{int}}/T$, so $\hat R<1.01$ means $T\gtrsim400\,
+\tau_{\mathrm{int}}$ \emph{per chain}: it certifies that one chain alone has explored the
+distribution. That is the right requirement, monitored during the run, when there are
+few chains and the between-chain variance is too poorly known to give an error bar. With
+$16384$ chains it would demand $\sim10^{6}$--$10^{7}$ cycles per chain where the
+ensemble error already reaches its target after $10^{5}$. The corresponding per-leg
+decision for many chains has two parts, both available from the files after every leg:
+stop when (a) the chain-jackknife error of the merged report is below the target and
+(b) the ensemble means of the last legs agree within their chain-level errors
+(stationarity, finding (iii)).
+
+(iii) \emph{Residual drift.} Per-leg ensemble means (error over chains):
+$\langle n\rangle=75.12,\ 75.32,\ 75.59$ ($\pm0.06$), sign $0.94488,\ 0.94407,\ 0.94256$
+($\pm0.0004$), $E_{0}=-0.25147,\ -0.25138,\ -0.25123$~eV ($\pm0.00013$--$0.00017$). The
+order still rises by $0.47\pm0.09$ and the sign falls by $0.0023\pm0.0006$ between the
+first and last measuring leg, after $1.2\times10^{5}$ warmup cycles: the order
+relaxation has a broad spectrum of slow modes (roughly logarithmic growth of
+$\langle n\rangle$ in the trace). The $E_{0}$ change, $+0.23\pm0.22$~meV, is not
+significant. The paired test declared the order stationary from cycle $8\times10^{4}$;
+that verdict is wrong here because its reference window (the second half) is itself
+drifting --- the test can only establish ``indistinguishable from the late run''. Its
+$E_{0}$ verdict (stationary from $2.3\times10^{4}$ cycles, $0.19$ of the warmup) is
+consistent with the per-leg means, with a residual bias of $\lesssim0.2$~meV not
+excluded.
+
+\paragraph{Two autocorrelation times and what each one sets.}
+For an observable $O$ with normalized autocorrelation function $\rho_{O}(t)$ in a
+stationary chain,
+\begin{equation}
+  \tau_{\mathrm{int},O}=\tfrac12+\sum_{t\geq1}\rho_{O}(t),\qquad
+  \mathrm{Var}(\bar O)=\frac{2\tau_{\mathrm{int},O}\,\sigma_{O}^{2}}{N},\qquad
+  \tau_{\mathrm{exp}}=\limsup_{t\to\infty}\frac{-t}{\ln|\rho_{O}(t)|},
+\end{equation}
+with $N$ the number of measurements at unit spacing. $\tau_{\mathrm{exp}}$ is the
+relaxation time of the slowest mode of the Markov chain and is the same for every
+observable that couples to that mode; $\tau_{\mathrm{int},O}$ weights all modes by
+their amplitude in $O$ and is usually much smaller.
+
+\emph{Warmup} is set by $\tau_{\mathrm{exp}}$, not $\tau_{\mathrm{int}}$: the bias of
+the ensemble mean decays as $\sum_{k}c_{k,O}\,e^{-t/\tau_{k}}$, so the warmup must be
+$\tau_{\mathrm{exp}}\ln(c_{O}/\delta)$ for a tolerated bias $\delta$, with $c_{O}$ the
+amplitude of the slow mode \emph{in the observable of interest}. Blocking yields only
+$\tau_{\mathrm{int}}$; the relaxation is read from the log-binned trace of the ensemble
+mean and tested by the paired warmup test. In the run above the order relaxes roughly
+logarithmically in $t$ (no single exponential; slow modes beyond $2\times10^{5}$
+cycles), whereas $E_{0}$ is stationary within errors from $\sim2\times10^{4}$ cycles:
+the slow modes carry little $E_{0}$ amplitude. Warmup is paid once per chain, so it is
+the real cost of the many-chain strategy (here $55\,\%$ of the cycles).
+
+\emph{The statistical error} is set by $\tau_{\mathrm{int}}$. Measuring more often than
+once per $\tau_{\mathrm{int}}$ is not an error: correlated measurements do not bias the
+mean, and thinning to every $s$-th measurement can only increase its variance; it merely
+stops helping once $s\ll\tau_{\mathrm{int}}$, where $N_{\mathrm{eff}}=N/(2\tau_{\mathrm{int}})$
+is unchanged. Thinning pays only when a measurement costs much more than an update
+(here it is a few histogram increments per cycle of $10$ updates). What correlated
+measurements forbid is treating them as independent \emph{in the error estimate}, which
+the chain jackknife never does. For $E_{0}$ in the run above,
+$\tau_{\mathrm{int}}\approx10^{3}$--$2\times10^{3}$ cycles (lower bound, no plateau), i.e.\
+$N_{\mathrm{eff}}\sim25$--$50$ per chain and $\sim4$--$8\times10^{5}$ in the ensemble.
+
+\emph{Blocking against the chain jackknife.} The jackknife gives no plateau location; it
+gives the value the plateau must have. Scaled to the same number of chains, the blocking
+error at the plateau and the chain-jackknife error estimate the same quantity. A ratio
+blocking/jackknife $<1$ beyond the uncertainties means the blocks are still shorter
+than the correlations (trust the jackknife; the corresponding $\tau_{\mathrm{int}}$ is a
+lower bound); a ratio $>1$ would mean the chains are not independent or the bookkeeping
+is wrong.
+
+\paragraph{Long CPU chains: the approach to the plateau ($40^{3}$, $\tau=240$).}
+$640$ chains, $4\times10^{4}$ warmup cycles, on average $9\times10^{5}$ measured cycles per
+chain in one $10$-minute leg (the slowest chain $2.7\times10^{5}$, which limits the
+deepest level with $\geq8$ blocks in every chain to $2^{15}$ cycles). The blocking error
+of $E_{0}$ relative to the chain jackknife is $0.68$, $0.80$, $0.89$ at block lengths
+$B=2^{13}$, $2^{14}$, $2^{15}$. For a single exponential autocorrelation
+$\rho(t)=e^{-t/\tau}$ the block-mean variance is short of its plateau by
+\begin{equation}
+  \frac{\varepsilon_{B}^{2}}{\varepsilon_{\infty}^{2}}
+  =1-\frac{\tau}{B}\left(1-e^{-B/\tau}\right),
+\end{equation}
+which gives $0.65$, $0.79$, $0.89$ for $\tau=6.9\times10^{3}$ cycles: the curve is on its
+way to the jackknife value, with $\tau_{\mathrm{int}}(E_{0})\approx7\times10^{3}$ cycles
+(a one-parameter model fit, not a measured plateau; Jonsson's level gives the lower bound
+$2.3\times10^{3}$). Within $3\,\%$ of the plateau needs $B\gtrsim15\,\tau\approx10^{5}$,
+i.e.\ level $2^{17}$ with eight blocks in the slowest chain: about four such legs.
+
+The warmup is too short for the order, not too long: $\langle n\rangle$ is $90.8$ at
+the end of the warmup and settles near $95.5$ only after $\sim2.5\times10^{5}$ cycles
+(paired test: stationary from $2.3\times10^{5}$), so a quarter of the measured cycles
+carry an order bias. That drift is not what keeps the order's blocking curve below the
+jackknife: a trend common to all chains adds to the within-chain block variance, so it
+can only raise $\varepsilon_{k}$, and at $B=2^{15}$ it is a few per cent of the block
+variance. The curve is low ($0.30$, $0.39$, $0.50$ of the jackknife at
+$2^{13}$--$2^{15}$; sign $0.43$, $0.51$, $0.59$) because the order's and sign's
+autocorrelation times are several $10^{4}$ cycles, with more than one time scale; a
+plateau would need blocks of $\sim10^{6}$ cycles. The short warmup matters for the bias
+of $\langle n\rangle$ and, at deeper levels, would make the curve overshoot. Eight blocks of length $B$ in every chain need
+\begin{equation}
+  T\geq 8B\gtrsim 80\,\tau
+\end{equation}
+measured cycles in the slowest chain for a curve within $5\,\%$ of the plateau
+($B\geq10\,\tau$). With $\tau\approx5\times10^{4}$ cycles for the order this is
+$B=2^{19}$--$2^{20}$ and $4$--$8\times10^{6}$ cycles per chain, five to six hours for
+the slowest chain ($\approx3\times10^{4}$ cycles per minute).
+
+\paragraph{Blocking across legs.}
+A checkpoint restores the diagram and the random-number stream, so the Markov chain and
+every estimator built from the batch sums are the same whether a run is one leg or many.
+The blocking accumulator is the one piece of statistics with memory beyond a sum: level
+$k$ holds, besides its moments, one unpaired block mean waiting for its partner. If the
+accumulator starts empty in each leg, these partial blocks are lost at every boundary and
+no block can be longer than a leg; summing the legs' moments adds blocks at the levels
+that fit into a leg but never creates a deeper one (with $10$-minute legs the limit was
+$B=2^{18}$ here). The accumulators are therefore saved at the end of a leg
+(\texttt{blocking-rank\{r\}.bin}, next to the checkpoint) and continued by the next one,
+which makes the blocking moments of a split run identical to those of an uninterrupted
+run; the four legs of this calculation that predate the change stay limited to their own
+length. The trace is still recorded per leg and regridded offline.
+
+Restarted with $3\times10^{5}$ warmup cycles and the accumulators continued over $16$
+ten-minute legs ($1.4\times10^{7}$ measured cycles per chain on average, nine blocks of
+$2^{20}$ cycles in the slowest chain), the blocking error relative to the chain jackknife
+at $B=2^{16},\dots,2^{20}$ is $0.90$, $0.94$, $0.97$, $1.00$, $1.04$ for $E_{0}$,
+$0.54$, $0.67$, $0.81$, $0.96$, $1.07$ for the sign and $0.46$, $0.56$, $0.66$, $0.76$,
+$0.86$ for the order. $E_{0}$ is on its plateau
+($E_{0}=-0.325288\pm0.000054$~eV, $\tau_{\mathrm{int}}\approx3\times10^{3}$ cycles);
+the sign has reached the jackknife value without yet showing a flat stretch; the order
+is still rising, and the single-exponential form above fits its last three levels with
+$\tau\approx3\times10^{5}$ cycles, six times the earlier estimate from shallow levels.
+Its plateau needs $B\approx2^{21}$--$2^{22}$, i.e.\ two to four times the present run.
+Analysis code that sums the per-leg files (as was correct before the hand-over) counts
+early legs repeatedly and underestimates every $\varepsilon_{k}$; the files must be
+selected by \texttt{blocking\_first\_leg}.
+
+\paragraph{Why $E_{0}$ plateaus long before the order.}
+The Markov chain has a spectrum of relaxation times $\tau_{i}$, and an observable $O$
+carries a fraction $f_{i}(O)$ of its variance in mode $i$, so that
+\begin{equation}
+  \tau_{\mathrm{int}}(O)=\sum_{i}f_{i}(O)\,\tau_{i},\qquad\sum_{i}f_{i}(O)=1 .
+\end{equation}
+The blocking curve of $O$ is flat only once the blocks are long compared with the
+slowest mode that has noticeable weight in $O$, which can be far longer than
+$\tau_{\mathrm{int}}(O)$. The blocking moments give this directly: with
+$g_{B}=B\,\mathrm{Var}(\bar O_{B})/\mathrm{Var}(O)\to2\tau_{\mathrm{int}}$, the run
+above has $g_{B}$ of $E_{0}$ saturating ($5482$, $6251$, $6441$, $6521$ at
+$B=2^{16},2^{18},2^{19},2^{20}$), while for the order it is $22975$, $46723$, $60389$,
+$71826$ and still growing. The growth of the last levels is that of one mode with
+$\tau\approx3\times10^{5}$ cycles holding about $10\,\%$ of the order's variance
+(a fluctuation of $\pm4$ in $n$ on that time scale; the single-cycle spread is $13$).
+It supplies about two thirds of the extrapolated $2\tau_{\mathrm{int}}\approx8.8\times10^{4}$.
+The same mode was seen as the slow equilibration of $\langle n\rangle$ in the first run.
+
+$E_{0}$ does not couple to that mode. The correlation between the block means of the
+linearized $E_{0}$ estimator and of the order is $-0.52$ for single cycles (the local
+energy depends on $n$ explicitly) and falls to $-0.44$, $-0.31$, $-0.15$, $-0.02$ at
+$B=2^{14},2^{16},2^{18},2^{20}$: the slow drift of $n$ leaves the energy estimator
+unchanged. The sign shares the mode partly (its correlation with the order grows from
+$-0.06$ to $-0.33$), which is why its curve is still rising; in $E_{0}=\sum a/\sum b$
+this slow part cancels, numerator and denominator being $90\,\%$ correlated at long
+blocks. Which diagrams make up the slow mode is not identified; more cycles do not
+shorten it, only an update that moves it would.
+
+\paragraph{Locating the slow mode (open).}
+Two structural facts constrain it. First, the order is a sum of local contributions
+along a diagram of length $\tau=240$, and local updates relax local structure in a time
+that does not grow with $\tau$; a mode a hundred times slower than the bulk must
+therefore be non-local. Second, the update set (add an arc, remove an arc, move one
+vertex between its two neighbours, and the external-$\tau$ move when $\tau$ is free)
+never lets a vertex pass another one, so the nesting of arcs changes only by removing
+and re-adding them, and an existing arc never changes its momentum or branch. The
+natural candidates are long arcs, whose duration is a sizeable fraction of $\tau$
+(low-energy phonons with small $\omega_{\mathbf q\nu}+\varepsilon_{\mathbf k-\mathbf q}
+-\varepsilon_{\mathbf k}$, for which $e^{-\lambda\Delta\tau}$ is not small): few in
+number, rarely inserted or removed, and each one shifts the electron momentum, and with
+it the density of short arcs, over the whole stretch it covers. This is a hypothesis.
+Fixing $\tau$ is not the likely cause: the mode belongs to long diagrams, which a
+free-$\tau$ run also visits in its fit window, and there the order additionally follows
+the slow diffusion of $\tau$ itself. The test that decides is to block sub-counts of the
+order with the existing multivariate accumulator (per branch, per arc-duration class,
+arcs covering $\tau/2$) and read off which component carries the growth of $g_{B}$ at
+$B\geq2^{18}$; a fixed-$\tau$ run at $\tau=120$ tells whether the time scale grows with
+$\tau$. Sampling the self-energy instead of $G$ removes long diagrams altogether
+(irreducible diagrams decay on the scale $1/\omega_{\mathrm{LO}}$), but $E_{0}$ does not
+couple to the slow mode, so it is not needed for the ladder.
+
+\paragraph{The sub-count test.}
+The order $n$ is a head count of the phonon arcs in the diagram. The test records, every
+cycle, the same head count split into groups whose sizes add up to $n$
+(Fig.~\ref{fig:subcounts}, top):
+\begin{equation}
+  n=n_{\mathrm{short}}+n_{\mathrm{long}}=\sum_{\nu}n_{\nu},
+\end{equation}
+with $n_{\mathrm{long}}$ the arcs longer than a threshold $\Delta\tau^{*}$ (a few
+$1/\omega_{\mathrm{LO}}$), $n_{\nu}$ the arcs of phonon branch $\nu$, and additionally
+$n_{\mathrm{mid}}$, the arcs that cover $\tau/2$. Each group count is one more component
+of the vector handed to the blocking accumulator, which already stores all second moments
+between components. For every group $X$ this gives $g_{B}(X)$ and, because
+$\mathrm{Var}(\bar n_{B})=\sum_{X,Y}\mathrm{Cov}(\bar X_{B},\bar Y_{B})$, the share of
+the order's block variance that each group contributes at every block length. The slow
+mode is located when one group's share grows towards $1$ at $B\geq2^{18}$ while the
+others saturate (Fig.~\ref{fig:subcounts}, bottom). If all groups share the slow growth
+equally, the chosen split does not separate the mode and another split is needed (for
+instance by $|\mathbf q|$). The cost per cycle is one pass over the arcs, which the
+local-energy estimator already makes.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=0.62cm,y=0.62cm,>=stealth]
+  \draw[thick] (0,0) -- (20,0);
+  \node[left] at (0,0) {$0$};
+  \node[right] at (20,0) {$\tau$};
+  % short arcs
+  \foreach \a/\b in {0.6/1.6,2.1/2.9,3.4/4.6,5.2/6.0,6.9/8.1,8.6/9.3,10.6/11.7,12.3/13.0,13.6/14.9,15.5/16.2,16.9/18.0,18.5/19.4}{
+    \draw[blue!70!black,thick] (\a,0) arc[start angle=180,end angle=0,radius={(\b-\a)/2}];
+  }
+  \draw[blue!70!black,thick] (4.0,0) arc[start angle=180,end angle=0,radius=0.75];
+  \draw[blue!70!black,thick] (9.6,0) arc[start angle=180,end angle=0,radius=0.7];
+  % long arcs
+  \draw[red!75!black,very thick] (2.5,0) arc[start angle=180,end angle=0,radius=5.6];
+  \draw[red!75!black,very thick] (7.5,0) arc[start angle=180,end angle=0,radius=4.9];
+  \draw[dashed] (10,-0.6) -- (10,6.2) node[above] {$\tau/2$};
+  \node[blue!70!black,anchor=west] at (20.8,1.0) {$n_{\mathrm{short}}=14$};
+  \node[red!75!black,anchor=west] at (20.8,2.2) {$n_{\mathrm{long}}=2$};
+  \node[anchor=west] at (20.8,3.4) {$n=16$};
+  \node[anchor=west] at (20.8,4.6) {$n_{\mathrm{mid}}=3$};
+\end{tikzpicture}
+
+\vspace{1.5em}
+\begin{tikzpicture}[x=0.62cm,y=0.62cm,>=stealth]
+  \draw[->] (0,0) -- (16.5,0) node[below left] {block length $B$ (log)};
+  \draw[->] (0,0) -- (0,6.5) node[above right] {$B\,\mathrm{Var}(\bar X_{B})$};
+  \draw[blue!70!black,thick] plot[smooth] coordinates {(0.3,0.2) (2,0.6) (4,1.6) (6,2.5) (8,2.9) (11,3.0) (16,3.0)};
+  \node[blue!70!black,anchor=west] at (16.6,3.0) {short arcs: flat, done};
+  \draw[red!75!black,very thick] plot[smooth] coordinates {(0.3,0.02) (4,0.08) (8,0.5) (11,1.6) (13.5,3.4) (16,5.6)};
+  \node[red!75!black,anchor=west] at (16.6,5.6) {long arcs: still rising};
+  \draw[dashed] (13,0) -- (13,6.2) node[above] {longest blocks of the run};
+\end{tikzpicture}
+\caption{Top: a diagram (electron line from $0$ to $\tau$, each arc one phonon) with its
+arcs sorted into short (blue) and long (red); the group sizes add up to the order.
+Bottom: the outcome that would confirm the long-arc hypothesis, schematically: the
+block variance of the short-arc count has saturated while that of the long-arc count
+still grows at the longest blocks, so the missing plateau of the order comes from the
+long arcs.}
+\label{fig:subcounts}
+\end{figure}
+
+In the first run (one leg, $4\times10^{4}$ warmup cycles) $E_{0}$ was stationary
+from $2.7\times10^{4}$ cycles and its late-minus-early difference is
+$-0.45\pm0.45$~meV: no detectable effect on $E_{0}$ at the present error of $0.2$~meV.
+
+\paragraph{Files.}
+Each leg of each rank writes \texttt{diagnostics-rank\{r\}[-leg\{k\}].h5} next to its
+batch dump, also when the leg ended inside the warmup. Its blocking moments cover the
+legs \texttt{blocking\_first\_leg} to $k$ (a root attribute), so the analysis uses a
+rank's last file and, if that one does not reach back to leg $0$, the last file before
+its first leg, and so on. Trace blocks restart at each leg;
+offline they are placed at the leg's cycle offset and summed per chain on one run-global
+logarithmic grid, which removes the bursts of very short blocks at each leg start. \texttt{export} converts the batch
+dumps to one HDF5 file with one row per batch. The analysis is
+\texttt{notebooks/statistics.ipynb}.
+
+\end{document}

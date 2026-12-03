@@ -2,7 +2,7 @@
 
 First-principles diagrammatic Monte Carlo for the LiF electron polaron, built on the [IronMC](https://github.com/samox73/ironmc) framework. The engine replaces the analytic Fröhlich vertex with electron–phonon matrix elements from DFPT + Wannier interpolation (Quantum ESPRESSO + EPW), compresses them by SVD into vertex tables on an n³ grid, and samples the zero-temperature imaginary-time Green's function with CPU and CUDA engines. The reproduction target is Luo, Park, Bernardi, Nat. Phys. 21, 1275 (2025).
 
-Methodology, validation, and error budgets are in [`docs/latex/ab-initio-diagmc/`](docs/latex/ab-initio-diagmc/ab-initio-diagmc.tex); the implementation and results log is [`journal.md`](journal.md).
+Methodology, validation, and error budgets are in the notes under [`docs/latex/`](docs/latex/) (one directory per topic); the implementation and results log is [`journal.md`](journal.md).
 
 ## Layout and the framework dependency
 

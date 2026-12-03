@@ -1,0 +1,317 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{bm}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\kv}{\mathbf{k}}
+\newcommand{\qv}{\mathbf{q}}
+
+\title{\texttt{rmc-ab-initio}: energy estimators, dispersion,\\ and the remote-band correction}
+\author{Samuel Recker}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{The finite-$\beta$ thermodynamic energy estimator (FEP-DMC)}
+\label{sec:thermo-estimator}
+
+The energy in the \texttt{ab-initio-diagmc} note (pitfall P9) is read from the large-$\tau$ decay
+of $G(\tau)$, which carries a documented sensitivity to the fit window $\tau_{\max}$
+at strong coupling. FEP-DMC (Luo, Park, Bernardi, \emph{Nat.\ Phys.}\ \textbf{21}, 1275
+(2025); code a Perturbo fork) instead measures the polaron energy as a
+\emph{thermodynamic} (operator) expectation value on each worldline, with \emph{no}
+fit. This section records how that estimator works and its single-band form. It is
+\textbf{implemented} as the production estimator: the sampler runs in a fixed-$\tau$
+ensemble (external time pinned at $\tau_{\max}$), where the chemical potential $\mu$
+drops out of the ensemble entirely --- eliminating the $\mu$-bracketing of P9 --- and the
+local energy $E_{\mathrm{loc}}=\tau^{-1}\bigl[\sum_{\mathrm{seg}}\varepsilon\,\Delta\tau
++\sum_{\mathrm{arcs}}\omega\,\Delta\tau-2N_{\mathrm{arcs}}\bigr]$ is averaged with the
+sign. It is validated against an exactly solvable dispersionless (Lang--Firsov) lattice
+model, $E_{0}=-\bar{g}^{2}/\omega$ at all couplings, and against the Fr\"ohlich
+$\alpha=1,2$ benchmarks, where it agrees with the decay fit at lower variance.
+
+\paragraph{Free-$\tau$ vs.\ fixed-$\tau$ ensembles.}
+Both estimators sample diagrams of the zero-temperature imaginary-time Green's function
+\begin{equation}
+  G(\mathbf{p},\tau) \;=\;
+  \langle 0|\,c_{\mathbf{p}}\,e^{-\tau(\hat H-\mu)}\,c_{\mathbf{p}}^{\dagger}\,|0\rangle
+  \;\xrightarrow{\ \tau\to\infty\ }\; Z\,e^{-(E_{0}-\mu)\tau},
+  \label{eq:green}
+\end{equation}
+a diagram being one electron backbone of external length $\tau$ dressed by phonon arcs
+with internal vertex times and momenta. The two modes differ in whether that
+\emph{external} $\tau$ is itself a sampled variable. In the \emph{free-$\tau$} ensemble
+(\texttt{fixed\_tau: false}) the Markov chain updates $\tau\in(0,\tau_{\max})$ alongside
+the internal degrees of freedom; histogramming the signed weights over $\tau$
+(normalized through the analytically integrable order-zero sector) yields the whole
+curve $G(\tau)$ in one run, from which the decay fit extracts both $E_{0}$ and the
+quasiparticle weight $Z$, with the per-bin local-energy curve $E(\tau)$ as a built-in
+convergence check. Its costs are those of pitfall P9 there: statistics
+diluted over the $\tau$ bins with only the large-$\tau$ tail informative, a genuine
+fit-window systematic, and a load-bearing $\mu$ --- the weight carries $e^{\mu\tau}$,
+which shapes the sampled $\tau$ distribution. In the \emph{fixed-$\tau$} ensemble
+(\texttt{fixed\_tau: true}, FEP-DMC's \texttt{zeroTMC}; all production runs) the
+external time is pinned at $\tau_{\max}$ and only internal degrees of freedom are
+sampled: $e^{\mu\tau}$ is a constant that cancels in every ratio, so $\mu$ drops out
+entirely, and all statistics sit at the single $\tau$ that matters. The energy then
+follows from the internal-time rescaling identity: a diagram of $N$ arcs has $2N$
+internal vertex times, so rescaling them by $\tau$ exposes the explicit
+$\tau$-dependence $\tau^{2N}e^{-\sum\varepsilon\,\Delta\tau-\sum\omega\,\Delta\tau}$ of
+each configuration's weight, whence
+\begin{equation}
+  -\partial_{\tau}\ln G(\tau)
+  \;=\; \frac{1}{\tau}\Bigl\langle
+    \sum_{\mathrm{seg}}\varepsilon_{i}\,\Delta\tau_{i}
+    \;+\;\sum_{\mathrm{arcs}}\omega_{a}\,\Delta\tau_{a}
+    \;-\;2N
+  \Bigr\rangle_{\tau}
+  \;=\; E_{0}-\mu+\mathcal{O}\bigl(e^{-\Delta\tau}\bigr),
+  \label{eq:logderiv}
+\end{equation}
+the sign-weighted average taken in the fixed-$\tau$ ensemble. This is the
+$E_{\mathrm{loc}}$ quoted above (the code's \texttt{local\_energy}), and equals
+Eq.~\eqref{eq:estimator} in the $T\to0$ single-band limit up to the vertex-counting
+convention ($-2N$ arcs here vs.\ $-(N_{v}-1)$ vertices there). The estimator therefore
+approaches $E_{0}$ \emph{from above} at finite $\tau$, as $\sum_{i}w_{i}\Delta_{i}e^{-\Delta_{i}\tau}$ over excited states $i$ of the $\mathbf{p}$ sector with gaps $\Delta_{i}$ and relative weights $w_{i}$.
+
+The relevant excited states at $\mathbf{p}=\Gamma$ are the polaron at $-\qv$ plus one phonon at $\qv$, with gap $\Delta(\qv)=E_{0}(-\qv)-E_{0}+\omega_{\nu}(\qv)$. For the LO branch, $\Delta\ge\omega_{\mathrm{LO}}=77.2$~meV (18.67~THz), which gives $\omega_{\mathrm{LO}}\tau\approx4.6$ at $\tau=60$~eV$^{-1}$ and $\approx18.5$ at $\tau=240$~eV$^{-1}$ (FEP-DMC's effective $1/k_{B}T$ at 50~K is $232$~eV$^{-1}$). The acoustic branches are gapless, however: on the $n^{3}$ grid the smallest gap is $\approx c_{s}q_{\min}\propto1/n$ ($4.4$~meV at $16^{3}$, below $1$~meV beyond $n\approx70$, where the soft-mode cutoff removes those modes). Convergence in $\tau$ is therefore \emph{not} uniform in $n$. The weak acoustic coupling keeps the amplitude small, but no single $\Delta\approx\omega_{\mathrm{LO}}$ controls it. Measured: $E_{0}(\tau240)-E_{0}(\tau60)=-0.9\pm0.3$~meV at $20^{3}$ but $-2.8\pm0.1$~meV (flat) for $n\ge40$. Because fixed-$\tau$ produces no curve whose flattening can be inspected, two further checks certify $\tau$ convergence: a $\tau=480$~eV$^{-1}$ guard at $n=120$, and a free-$\tau$ run at $40^{3}$. The free-$\tau$ run bins the same $E_{\mathrm{loc}}$ over $\tau\in(0,240]$; its per-bin average must reproduce the fixed-$\tau$ points at $\tau=60,240$, and its shape measures the effective gap directly.
+
+\paragraph{Quantity measured.}
+Rather than the asymptotic slope, the polaron energy is the operator average
+\begin{equation}
+  E_{\mathrm{pol}} \;=\; \langle \hat H\rangle
+  \;=\; \frac{\operatorname{Tr}\!\bigl[\hat H\,e^{-\beta\hat H}\bigr]}
+             {\operatorname{Tr}\!\bigl[e^{-\beta\hat H}\bigr]},
+  \label{eq:thermo}
+\end{equation}
+evaluated on each Monte-Carlo worldline of total imaginary-time length $\tau=\beta$, where $\beta=1/k_{B}T$ is the code's \texttt{tauMax}. Here $\operatorname{Tr}$ is the matrix trace $\operatorname{Tr}[M]=\sum_{i}M_{ii}$; the trace over the complete basis is what turns Eq.~\eqref{eq:thermo} into a proper thermal (and, as $\beta\to\infty$, ground-state) expectation value. This is the standard Prokof'ev--Svistunov / Mishchenko thermodynamic estimator.
+
+\paragraph{Worldline weight.}
+A configuration is one electron backbone on $\tau\in[0,\beta]$, cut into segments by
+vertices at $\tau_{1}<\tau_{2}<\cdots$, with phonon arcs joining vertex pairs. In
+single-band form its weight is a product of
+\begin{itemize}
+  \item electron segments $s$ of duration $\Delta\tau_{s}$: $e^{-\varepsilon_{k_{s}}\Delta\tau_{s}}$
+    (the code's \texttt{Gel}$(\varepsilon,\tau)=e^{-\varepsilon\tau}$ and \texttt{propagator}).
+    The electron is kept at $T=0$; only phonons are thermal, as appropriate for a single carrier;
+  \item phonon arcs $a$ of span $\Delta\tau_{a}$ at frequency $\omega_{a}$: the finite-$T$
+    propagator $D(\omega,\tau)$ below;
+  \item a vertex factor $g_{mn\nu}(\kv,\qv)$ at each of the $N_{v}$ vertices.
+\end{itemize}
+Thus $\ln w$ depends on $\beta$ through every segment length, every arc span, and $N_{v}$.
+
+\paragraph{The estimator as a time average.}
+With $\hat H=\hat H_{\mathrm{el}}+\hat H_{\mathrm{ph}}+\hat H_{\mathrm{int}}$, the key
+move is \emph{not} to read the energy only at the endpoint $\tau=\beta$ but to use the
+ground-state-dominated identity
+\begin{equation}
+  \langle\hat H\rangle \;=\; \frac1\beta\int_{0}^{\beta}\langle\hat H(\tau)\rangle\,d\tau,
+  \label{eq:timeavg}
+\end{equation}
+i.e.\ the \emph{local} energy is averaged over the entire worldline. This is the
+variance reduction: $\beta$ times more information per configuration than a single
+asymptotic slope. Each term of $\hat H$ maps to one accumulator, and the three sum to
+\begin{equation}
+  E_{\mathrm{pol}}
+  \;=\; \frac{1}{\beta\,\langle s\rangle}\,
+  \Bigl\langle\;
+    \underbrace{\sum_{\mathrm{seg}}(\varepsilon_{i}+\mu)\,\Delta\tau_{i}}_{\langle H_{\mathrm{el}}\rangle}
+    \;+\;
+    \underbrace{\sum_{\mathrm{arcs}}\tfrac12\,\omega_{a}\lvert\Delta\tau_{a}\rvert}_{\langle H_{\mathrm{ph}}\rangle}
+    \;-\;
+    \underbrace{(N_{v}-1)}_{\langle H_{\mathrm{int}}\rangle}
+  \;\Bigr\rangle,
+  \label{eq:estimator}
+\end{equation}
+with $\langle s\rangle$ the average sign. The three pieces are:
+\begin{description}
+  \item[Band energy $\langle H_{\mathrm{el}}\rangle$.] The code inserts the operator via
+    \texttt{Hpropagator}, whose diagonal is $e^{-\varepsilon\tau}(\varepsilon+\mu)\tau$.
+    The extra factor $\varepsilon\,\Delta\tau$ is exactly
+    $\int_{0}^{\Delta\tau}\!ds\,\varepsilon\,e^{-\varepsilon\Delta\tau}
+     =\varepsilon\,\Delta\tau\,e^{-\varepsilon\Delta\tau}$ --- the ``$\hat H e^{-\hat H\tau}$''
+    insertion integrated over the segment. Summed over segments and divided by the
+    diagram weight it yields $\tfrac1\beta\int_{0}^{\beta}\varepsilon_{k(\tau)}\,d\tau$.
+    Energies are stored band-bottom subtracted ($\varepsilon$) with $\mu=\min\varepsilon$,
+    so $\varepsilon+\mu$ restores the true band energy.
+  \item[Phonon energy $\langle H_{\mathrm{ph}}\rangle$.] Each arc present over
+    $\Delta\tau_{a}$ contributes $\omega_{a}$ to the instantaneous phonon energy;
+    time-averaging gives $\tfrac1\beta\sum_{a}\omega_{a}\Delta\tau_{a}$. The $\tfrac12$
+    corrects double counting of an internal arc seen from both its vertices; external
+    (head/tail-anchored) phonon lines carry no $\tfrac12$.
+  \item[Interaction energy $\langle H_{\mathrm{int}}\rangle$.] In the bare imaginary-time
+    expansion the coupling-energy estimator evaluates to $-\langle N_{v}\rangle/\beta$
+    (each vertex contributes $-1/\beta$); the ``$-1$'' offset is the head-vertex
+    normalization convention.
+\end{description}
+Equation~\eqref{eq:estimator} is thus just
+$\langle H_{\mathrm{el}}\rangle+\langle H_{\mathrm{ph}}\rangle+\langle H_{\mathrm{int}}\rangle
+ =\langle\hat H\rangle$, measured at $\tau=\beta$ with no fitting window.
+
+\paragraph{Finite-$\beta$ phonon propagator.}
+The arcs use the thermal bosonic propagator
+\begin{equation}
+  D(\omega,\tau) \;=\; \frac{e^{-\omega\tau}+e^{-\omega(\beta-\tau)}}{1-e^{-\omega\beta}},
+  \label{eq:dph}
+\end{equation}
+whose first term $e^{-\omega\tau}$ is spontaneous emission (surviving at $T=0$), second
+term $e^{-\omega(\beta-\tau)}$ is thermal absorption / wrap-around, and denominator
+$1/(1-e^{-\omega\beta})=1+n_{B}(\omega)$ is the Bose enhancement. As $\beta\to\infty$ it
+collapses to $e^{-\omega\tau}$, which is what the code's \texttt{zeroTMC} flag
+hard-codes --- and the LiF example uses \texttt{zeroTMC}, so LiF(e) is effectively the
+$T=0$ limit even though the machinery is finite-$T$. Soft modes below a
+$\texttt{phfreq\_cutoff}\approx1$~meV are dropped ($D\to0$) to avoid the
+$1/(1-e^{-\omega\beta})$ and $(2M_{\kappa}\omega)^{-1/2}$ divergences.
+
+\paragraph{Matrix (multiband) form.}
+
+In multiband mode the segment propagators, vertices, and the $\hat H$-insertion are all matrices, so the diagram weight is $\operatorname{Tr}\!\bigl[\prod_{i}g_{i}\,e^{-H\Delta\tau_{i}}\bigr]$ and inserting $\hat H$ at one segment needs the product of everything to its left and right (the \texttt{left\_env}/\texttt{right\_env} environment matrices), with per-step rescaling. The sign is carried as $\operatorname{sign}(\operatorname{Re}\operatorname{Tr})$ and divided out via $\langle s\rangle$. In single band all of this collapses to the scalars of Eq.~\eqref{eq:estimator}; the trace is trivial.
+
+\paragraph{Why it replaced the decay fit.}
+
+Relative to the decay fit of P9, Eq.~\eqref{eq:estimator} removes the $\tau_{\max}$ window arbitrariness (the whole $[0,\beta]$ worldline is used), lowers variance (it time-averages rather than reading one slope), and has a systematic error controlled by $\beta$ (excited-state contamination $\sim e^{-\Delta\beta}$). The single-band form accumulates the three sums of Eq.~\eqref{eq:estimator} per sample, dividing by $\beta$ and $\langle s\rangle$ --- no environment matrices are needed until the multiband (hole/degenerate) work of D2. It has been cross-validated against the Fr\"ohlich $\alpha=1,2$ Mishchenko values (stage~0), where it agrees with the decay estimator, and against the exactly solvable dispersionless lattice model noted above; all production numbers (the \texttt{discretization} note) use it.
+
+\section{Phonon-cloud estimators from central time slices}
+\label{sec:slice}
+
+The energy estimator is exact at every $\tau$ because it is a log-derivative, $E_{\mathrm{loc}}=-\partial_{\tau}\ln G$. Occupation-type observables have no such identity. Inserting an operator $\hat O$ at time $t$ on the worldline gives
+\begin{equation}
+  O(t) = \frac{\langle0|c_{\mathbf p}\,e^{-\hat H(\tau-t)}\,\hat O\,e^{-\hat Ht}\,c^{\dagger}_{\mathbf p}|0\rangle}{G(\mathbf p,\tau)}
+  \;\xrightarrow{\;t,\;\tau-t\,\gg\,1/\Delta\;}\;\langle\Psi_{0}(\mathbf p)|\hat O|\Psi_{0}(\mathbf p)\rangle ,
+  \label{eq:slice}
+\end{equation}
+and the ground-state value is reached only far from both ends. In the bare-basis expansion the intermediate state at $t$ is the electron segment crossing $t$ plus the arcs spanning $t$. Hence, for $\hat O=\hat P_{N}$ (projector on $N$ phonons), $O(t)$ is the sign-weighted probability that exactly $N$ arcs cross $t$, i.e.\ FEP-DMC's $Z_{N,\mathbf p}$; $\hat N_{\mathrm{ph}}$ and its per-branch parts count the crossing arcs, and $\hat n_{\kv}$ reads the crossing segment's momentum ($f_{e}(\kv)$ of their Eq.~(4)). None of these needs external phonon lines or a new update.
+
+The averaging window must be central. The whole-worldline average $\tau^{-1}\sum_{a}\Delta\tau_{a}$ is biased low by the ends, where the cloud is still building from $c^{\dagger}|0\rangle$. In the dispersionless model $N(t)=\bar N(1-e^{-\omega t})(1-e^{-\omega(\tau-t)})$, so the full average is $\bar N[1-2(1-e^{-\omega\tau})/(\omega\tau)+e^{-\omega\tau}]$: an $O(1/\omega\tau)$ error, about $-11\%$ for LiF at $\tau=240$~eV$^{-1}$. The production estimator averages Eq.~\eqref{eq:slice} over $t\in[\tau/2-w,\tau/2+w]$ (default $w=\tau/8$), which converges as $e^{-\Delta(\tau/2-w)}$ and is certified by $w$-independence. Implementation plan: \texttt{plans/open/nph-estimator.md}.
+
+\section{Polaron dispersion, effective mass, and the acoustic-emission threshold}
+\label{sec:dispersion}
+
+\paragraph{Protocol.} $E_{0}(\mathbf p)$ is measured on grid momenta along $\Gamma\to X$ ($\mathbf p=\tfrac{j}{n}(\mathbf b_{1}+\mathbf b_{3})$) and $\Gamma\to L$, each point a separate fixed-$\tau$ run (\texttt{ironmc dispersion sweep}; runbook \texttt{notebooks/LiF-dispersion-mass.ipynb}). Cubic symmetry forces $E_{0}(\mathbf p)=E_{0}+|\mathbf p|^{2}/2m_{p}+c_{4,\mathrm{leg}}|\mathbf p|^{4}+\dots$ with one scalar $m_{p}$ (\texttt{latex/symmetry-paths}). Fit windows are fixed in physical $|\mathbf p|$ (\AA$^{-1}$), never in grid index: at fixed $j$ the momentum shrinks as $1/n$, and an index window mistakes non-parabolicity for grid dependence. The mass is reported as $m_{p}/m_{b}$, where the band mass $m_{b}=0.6926\,m_{e}$ is the $\Gamma$ curvature of the same Wannier $\varepsilon(\kv)$ the sampler uses (\texttt{examples/band\_mass.rs}). FEP-DMC's ``$m_{p}/m_{e}$'' uses exactly this normalization; $m_{e}$ there is the band effective mass.
+
+\paragraph{Current result.} With the $p^{2}+p^{4}$ model over $|\mathbf p|\le0.16$~\AA$^{-1}$: $m_{p}/m_{b}=5.31\pm0.23\,(\text{stat})\pm0.42\,(\text{window})$ at $80^{3}$ and $5.0\pm0.3\pm1.0$ at $120^{3}$. At the same $|\mathbf p|$, $40^{3}$, $80^{3}$ and $120^{3}$ agree to within about 1~meV, so the dispersion converges in $n$ much faster than $E_{0}$. A pure parabola is excluded beyond $|\mathbf p|\approx0.1$~\AA$^{-1}$ ($\chi^{2}$ grows, the fitted mass drifts upward): parabolic fits give $6.0$--$6.4$ over $|\mathbf p|\le0.12$~\AA$^{-1}$ and up to $\approx10$ over wider ranges. FEP-DMC's 6.1 ($\Gamma$--$L$, parabolic fit) is therefore consistent with our dispersion, but a single parabolic number is window-dependent at the $\pm1$ level.
+
+\paragraph{The acoustic-emission (Landau) threshold.} For each total momentum $\mathbf p$, the fixed-$\tau$ estimator converges as $\tau\to\infty$ to the \emph{lowest} energy in that sector:
+\begin{equation}
+  E_{\mathrm{sector}}(\mathbf p)=\min\Bigl\{E_{\mathrm{qp}}(\mathbf p),\;\min_{\qv,\nu}\bigl[E_{\mathrm{qp}}(\mathbf p-\qv)+\omega_{\nu}(\qv)\bigr],\;\dots\Bigr\}.
+\end{equation}
+The second entry is the polaron recoiling to $\mathbf p-\qv$ after emitting one real phonon. For LO phonons it is the familiar flattening at $E_{0}+\omega_{\mathrm{LO}}$. For acoustic phonons, $\omega\approx c_{s}q$ with no gap. With $E_{\mathrm{qp}}\approx E_{0}+p^{2}/2m_{p}$, the emission state lies below the quasiparticle as soon as the polaron's group velocity exceeds the sound velocity, $|\mathbf p|/m_{p}>c_{s}$: the lattice analogue of Cherenkov radiation. Beyond that momentum the bottom of the sector is $\approx E_{0}+c_{s}|\mathbf p|-m_{p}c_{s}^{2}/2$. For LiF, $\omega_{\mathrm{TA}}=4.93$~meV at $|\qv|=0.155$~\AA$^{-1}$ along $\Gamma\to X$ gives $c_{s}\approx32$~meV\,\AA{} ($4.8$~km/s). With $m_{p}\approx3.7\,m_{e}$ this puts the threshold at $p_{c}=m_{p}c_{s}\approx0.015$~\AA$^{-1}$, below the first nonzero $\Gamma\to X$ grid point even at $120^{3}$ ($0.026$~\AA$^{-1}$).
+
+The quasiparticle becomes a resonance that can decay by acoustic emission. The measured $E_{0}(\mathbf p,\tau)$ remains quasiparticle-dominated only while the admixture of the lower continuum, $\sum_{i}w_{i}e^{+\delta_{i}\tau}$ with $\delta_{i}=E_{\mathrm{qp}}-E_{i}>0$, stays small. Each weight is small, $w_{i}\sim|g_{\mathrm{ac}}|^{2}/(N_{q}\delta_{i}^{2})$ (acoustic coupling is weak and each state carries $1/N_{q}$), but the factor $e^{\delta_{i}\tau}$ grows with $\tau$ and with $|\mathbf p|$. So, unlike at $\Gamma$, longer $\tau$ is not automatically better at finite $\mathbf p$. The diagnostic is cheap: at the same $(n,\mathbf p)$, $E_{0}(\mathbf p,\tau240)-E_{0}(\mathbf p,\tau60)$ must equal the $\Gamma$ shift ($-2.8$~meV) if the quasiparticle dominates, while an excess that grows with $|\mathbf p|$ signals contamination. Keeping mass fits at small $|\mathbf p|$, where $\delta$ is a few meV, limits the effect in any case.
+
+\paragraph{Spectral picture: excited states above, continuum below.} The discretized $\hat H_{n}$ has a discrete spectrum in every momentum sector, so with eigenstates $|\nu,\mathbf p\rangle$, energies $E_{\nu}(\mathbf p)$ and overlaps $Z_{\nu}=|\langle\nu,\mathbf p|c^{\dagger}_{\mathbf p}|0\rangle|^{2}$, Eq.~\eqref{eq:green} is exactly
+\begin{equation}
+  G(\mathbf p,\tau)=\sum_{\nu}Z_{\nu}\,e^{-(E_{\nu}-\mu)\tau},
+  \qquad
+  E(\mathbf p,\tau)\equiv\mu-\partial_{\tau}\ln G(\mathbf p,\tau)
+  =\frac{\sum_{\nu}Z_{\nu}E_{\nu}\,e^{-E_{\nu}\tau}}{\sum_{\nu}Z_{\nu}\,e^{-E_{\nu}\tau}} .
+  \label{eq:spectral-energy}
+\end{equation}
+$E(\mathbf p,\tau)$ is what the log-derivative estimator of Eq.~\eqref{eq:logderiv} measures: an average of the sector's eigenenergies with weights $Z_{\nu}e^{-E_{\nu}\tau}$. It is monotonically non-increasing in $\tau$ ($\partial_{\tau}E=-\mathrm{Var}_{\tau}(E_{\nu})\le0$) and tends to the lowest $E_{\nu}$ with $Z_{\nu}\neq0$. Factoring out the quasiparticle term (weight $Z_{\mathrm{qp}}$, energy $E_{\mathrm{qp}}$) and writing relative weights $w=Z_{\nu}/Z_{\mathrm{qp}}$, the remaining states split into those above it (gaps $\Delta_{j}=E_{j}-E_{\mathrm{qp}}>0$) and those below it (depths $\delta_{i}=E_{\mathrm{qp}}-E_{i}>0$):
+\begin{equation}
+  E(\mathbf p,\tau)=E_{\mathrm{qp}}
+  +\frac{\sum_{j}w_{j}\Delta_{j}\,e^{-\Delta_{j}\tau}-\sum_{i}w_{i}\delta_{i}\,e^{+\delta_{i}\tau}}
+        {1+\sum_{j}w_{j}\,e^{-\Delta_{j}\tau}+\sum_{i}w_{i}\,e^{+\delta_{i}\tau}} .
+  \label{eq:two-sided}
+\end{equation}
+This is exact given the labelling. The first sum is the excited-state bias, which dies out with $\tau$. The second is the bias from the \emph{continuum states}, which grows with $\tau$. ``Continuum state'' here means an eigenstate that is, up to weak interaction, the polaron at $\mathbf p-\qv$ plus one real phonon $(\qv,\nu)$, with energy $E_{\mathrm{qp}}(\mathbf p-\qv)+\omega_{\nu}(\qv)$. On the grid these form a dense ladder of discrete levels (one per grid $\qv$ and branch) that becomes a true continuum as $n\to\infty$. They are not ``the large-$\tau$ regime'' themselves: they are states, and large $\tau$ is where they dominate the average if any of them lies below $E_{\mathrm{qp}}$. One caveat on the labelling: above threshold the quasiparticle is not a single eigenstate of $\hat H_{n}$ but a resonance, a cluster of eigenstates near $E_{\mathrm{qp}}$ within a width $\Gamma_{\mathrm{qp}}$, so $E_{\mathrm{qp}}(\mathbf p)$ is defined only to that width.
+
+\paragraph{Continuum floor.} The lowest one-acoustic-phonon state of the sector is the \emph{continuum floor},
+\begin{equation}
+  E_{\mathrm{floor}}(\mathbf p)=\min_{\qv}\bigl[E_{\mathrm{qp}}(\mathbf p-\qv)+\omega_{\mathrm{ac}}(\qv)\bigr]
+  \;\approx\;
+  \begin{cases}
+    E_{0}+\dfrac{p^{2}}{2m_{p}}, & p\le p_{c}\quad(\qv^{*}=0),\\[2ex]
+    E_{0}+c_{s}p-\tfrac12 m_{p}c_{s}^{2}, & p>p_{c}\quad(|\mathbf p-\qv^{*}|=p_{c}),
+  \end{cases}
+  \label{eq:floor}
+\end{equation}
+with $p_{c}=m_{p}c_{s}$, where the closed form assumes a parabolic polaron band and one isotropic linear acoustic branch $\omega=c_{s}q$ (both approximations; the real minimum runs over the anisotropic TA/LA branches and the non-parabolic $E_{\mathrm{qp}}$). The minimum follows from $\partial_{q}\bigl[(p-q)^{2}/2m_{p}+c_{s}q\bigr]=0$, i.e.\ the polaron sheds momentum until it moves at exactly the sound velocity. Below $p_{c}$ the floor is the quasiparticle itself, there are no states with $\delta>0$, and Eq.~\eqref{eq:two-sided} has only the decaying sum: longer $\tau$ is always better (this is the situation at $\Gamma$). Above $p_{c}$ the quasiparticle sits above the floor by
+\begin{equation}
+  \delta_{\max}(\mathbf p)=E_{\mathrm{qp}}(\mathbf p)-E_{\mathrm{floor}}(\mathbf p)=\frac{(p-p_{c})^{2}}{2m_{p}} ,
+\end{equation}
+which for LiF ($\hbar^{2}/2m_{p}\approx1.04$~eV\,\AA$^{2}$, $p_{c}\approx0.015$~\AA$^{-1}$) is $3$~meV at $p=0.07$~\AA$^{-1}$ and $22$~meV at $p=0.16$~\AA$^{-1}$. On a finite grid the minimum runs over grid $\qv$ only, which raises the floor by $O(1/n)$. The floor line $E_{0}+c_{s}p-\tfrac12m_{p}c_{s}^{2}$ is tangent to the parabola at $p_{c}$ and linear beyond it, so a dispersion measured at too large $\tau$ bends from parabolic toward linear in $|\mathbf p|$ with slope $c_{s}$ and looks flatter (heavier) than the quasiparticle band.
+
+\paragraph{What $\delta_{\max}$ is, and what it is not.} $\delta_{\max}(\mathbf p)$ is not a gap. A gap is an energy interval without states; here the interval $[E_{\mathrm{floor}},E_{\mathrm{qp}}]$ is \emph{filled} with ``slower polaron plus one real acoustic phonon'' states (one for each $\qv$ on a grid, a continuum for $n\to\infty$), and $\delta_{\max}$ is its width: how far below the quasiparticle energy the lowest state of the sector lies. Three consequences. (i) For $p>p_{c}$ the quasiparticle is embedded in a continuum and is a resonance with a finite lifetime (Fermi's golden rule for acoustic emission), not an eigenstate; $E_{\mathrm{qp}}(\mathbf p)$ is then the position of a peak of the spectral function, not an eigenvalue. (ii) $\delta_{\max}$ bounds the exponents of the growing terms in Eq.~\eqref{eq:two-sided}, $0<\delta_{i}\le\delta_{\max}$, so the contamination becomes visible on the scale $\tau\sim1/\delta_{\max}$, weighted by the (small) overlaps $Z_{i}/Z_{0}$. (iii) $\delta_{\max}$ is the largest possible bias: as $\tau\to\infty$, $E(\mathbf p,\tau)\to E_{\mathrm{floor}}=E_{\mathrm{qp}}-\delta_{\max}$. Multi-phonon states do not lower the floor in this model: $N$ collinear acoustic phonons of total momentum $\qv$ cost $c_{s}q$, the same as one.
+
+\paragraph{Reading.} The threshold is Landau's criterion applied to a mobile impurity: an object of velocity $v$ can create an excitation $\omega(\qv)$ only if $v>\min_{\qv}\omega/q$ (Lifshitz and Pitaevskii, \emph{Statistical Physics, Part 2}, \S23; the termination of a quasiparticle branch where decay becomes possible is treated there in \S\S34--35, after Pitaevskii, \emph{Sov.\ Phys.\ JETP} \textbf{9}, 830 (1959)). For a band electron and acoustic phonons the same kinematics is the textbook statement that phonon emission at $T=0$ requires $k>m c_{s}$ (Kittel, \emph{Quantum Theory of Solids}, ch.~7; Ridley, \emph{Quantum Processes in Semiconductors}, acoustic-phonon scattering). The optical analogue, where the polaron band bends over and ends at the one-LO-phonon threshold, is Whitfield and Puff, \emph{Phys.\ Rev.}\ \textbf{139}, A338 (1965) and Larsen, \emph{Phys.\ Rev.}\ \textbf{144}, 697 (1966). The polaron with a gapless linear branch is the acoustic polaron (Peeters and Devreese, \emph{Phys.\ Rev.\ B} \textbf{32}, 3515 (1985); DiagMC: Vlietinck \emph{et al.}, \emph{New J.\ Phys.}\ \textbf{17}, 033023 (2015)); its momentum dependence, including the subsonic--supersonic transition at $p_{c}$, is worked out most explicitly in the Bose-polaron literature (review: Grusdt and Demler, arXiv:1510.04934).
+
+\paragraph{The $\tau$ window.} Equation~\eqref{eq:two-sided} gives a usable estimate of $E_{\mathrm{qp}}$ only for $\tau$ in a window bounded on both sides:
+\begin{equation}
+  \underbrace{\sum_{j}w_{j}\Delta_{j}e^{-\Delta_{j}\tau}\ll\epsilon}_{\tau>\tau_{\mathrm{lo}}:\ \text{excited states gone}}
+  \qquad\text{and}\qquad
+  \underbrace{\sum_{i}w_{i}\delta_{i}e^{+\delta_{i}\tau}\ll\epsilon}_{\tau<\tau_{\mathrm{hi}}:\ \text{continuum not yet in}} ,
+\end{equation}
+for a target accuracy $\epsilon$. For a single state of relative weight $w$ and depth $\delta$, the continuum term equals the quasiparticle term at $\tau^{*}=\ln(1/w)/\delta$; for the real continuum this is an order-of-magnitude heuristic, since the weights $w_{i}$ are not known a priori (each is $\sim|g_{\mathrm{ac}}|^{2}/(N_{q}\delta_{i}^{2})$, and the number of states grows as $N_{q}$, so the summed weight has a finite $n\to\infty$ limit). The two processes overlap in general: the continuum admixture is present at all $\tau$ and merely small at small $\tau$, so the window may be empty at the requested $\epsilon$. That is not a failure of the method but the statement that the resonance has no energy sharper than its width. The window depends on
+\begin{itemize}
+  \item the material: $c_{s}$ and $m_{p}$ set $p_{c}$ and $\delta_{\max}$, the acoustic coupling sets the $w_{i}$, and $\omega_{\mathrm{LO}}$ sets the fastest excited-state decay;
+  \item the momentum: $\tau_{\mathrm{hi}}$ shrinks roughly as $1/\delta_{\max}\propto(p-p_{c})^{-2}$, and is infinite for $p\le p_{c}$;
+  \item the grid: the smallest acoustic gaps scale as $c_{s}q_{\min}\propto1/n$, so at $\Gamma$ the lower edge $\tau_{\mathrm{lo}}$ moves out with $n$ (Section~\ref{sec:thermo-estimator}: the $\tau240-\tau60$ shift is $-0.9$~meV at $20^{3}$ but $-2.8$~meV for $n\ge40$), and at finite $\mathbf p$ the positions of the discrete levels below $E_{\mathrm{qp}}$ shift by $O(1/n)$.
+\end{itemize}
+Consequently a $\tau$ validated at one $(n,\mathbf p)$ does not transfer automatically to another, and $\tau$ convergence must be checked at the largest grid and at the largest momentum actually used.
+
+\paragraph{Locating the window: the doubling scan.} A fixed-$\tau$ run yields one point of the curve $E(\mathbf p,\tau)$. Two points cannot distinguish ``excited states still decaying'' from ``continuum coming in'', because by Eq.~\eqref{eq:spectral-energy} both make $E$ decrease with $\tau$. Points on a doubling ladder ($\tau=60,120,240,480$~eV$^{-1}$) can, through the successive differences $D_{k}=E(2\tau_{k})-E(\tau_{k})\le0$: a decaying exponential gives $|D_{k+1}|<|D_{k}|$ (rapidly, once $\Delta\tau\gtrsim1$), a growing one gives $|D_{k+1}|>|D_{k}|$. Three points give one such comparison, the fourth confirms it and brackets the window. The outcomes are
+\begin{itemize}
+  \item $|D_{k}|$ shrinking to within the error bars: excited-state decay only; the largest $\tau$ is converged (expected at $\Gamma$);
+  \item $|D_{k}|$ shrinking then growing: a window exists around the smallest $|D_{k}|$; quote that $\tau$, with $|D_{k}|$ as the systematic;
+  \item $|D_{k}|$ growing throughout: no window at this $(n,\mathbf p)$ and accuracy; the result is an upper bound on $E_{\mathrm{floor}}$ and not a quasiparticle energy.
+\end{itemize}
+Four points do not locate an optimum; they classify the curve and bound the bias, which is all that is needed. A second, $\Gamma$-referenced form of the test separates the two effects at finite $\mathbf p$ with only two values of $\tau$: the excited-state part of the shift is nearly $\mathbf p$-independent, so the excess $[E(\mathbf p,\tau_{2})-E(\mathbf p,\tau_{1})]-[E(\Gamma,\tau_{2})-E(\Gamma,\tau_{1})]$ isolates the continuum contribution (a heuristic: it assumes the gaps $\Delta_{j}$ and weights $w_{j}$ change little over the small $|\mathbf p|$ considered). That assumption fails for the optical continuum, whose gap closes with $|\mathbf p|$ (next paragraph but one), so the excess is an upper bound on the acoustic-continuum contribution and not a measurement of it. Measured at $80^{3}$ for $\tau=60\to240$~eV$^{-1}$, against a $\Gamma$ shift of $-3.32\pm0.30$~meV: an excess of $-0.2$~meV for $|\mathbf p|\le0.07$~\AA$^{-1}$ (consistent with zero), then $-1.1,-2.7,-4.9,-8.3,-8.5$~meV for $|\mathbf p|=0.08\ldots0.31$~\AA$^{-1}$. The $p^{2}$-fit mass over $|\mathbf p|\le0.08$~\AA$^{-1}$ moves from $m_{p}/m_{b}=4.83\pm0.09$ ($\tau60$) to $5.47\pm0.22$ ($\tau240$). A $\tau120/\tau480$ scan at three momenta is pending to decide which of the two is closer to the quasiparticle band.
+
+The automated alternative is a free-$\tau$ run, which bins the same $E_{\mathrm{loc}}$ over $\tau\in(0,\tau_{\max}]$ and returns the whole curve $E(\mathbf p,\tau)$ at once (\texttt{green\_energy}). The window is then read off as the plateau (bins whose values agree within errors), or the curve is fitted with a two-sided model, one decaying and one growing exponential around a constant. The plateau test is model-free; the fit is model-dependent, since a continuum is not one exponential. The cost is statistical: free-$\tau$ spreads the samples over all bins, so it serves to choose $\tau$ on a cheap grid, after which fixed-$\tau$ production runs concentrate the statistics there.
+
+\paragraph{Two continua: acoustic and optical.} The sector contains a one-phonon continuum for every branch. They differ in where they start and in how strongly they couple to the electron.
+\begin{itemize}
+  \item \emph{Acoustic:} bottom $E_{\mathrm{floor}}$ of Eq.~\eqref{eq:floor}, below the quasiparticle for all $p>p_{c}\approx0.015$~\AA$^{-1}$. It is strictly the lowest part of the spectrum, but the weights $w_{i}$ are small (weak, non-polar coupling that vanishes as $q\to0$).
+  \item \emph{Optical (LO):} bottom $E_{0}+\omega_{\mathrm{LO}}$ (polaron at rest plus one LO phonon carrying all of $\mathbf p$; LO dispersion neglected). It lies \emph{above} the quasiparticle by
+  \begin{equation}
+    \Delta_{\mathrm{LO}}(\mathbf p)=\omega_{\mathrm{LO}}-\bigl[E_{\mathrm{qp}}(\mathbf p)-E_{0}\bigr]\approx\omega_{\mathrm{LO}}-\frac{p^{2}}{2m_{p}}
+    \label{eq:lo-gap}
+  \end{equation}
+  until $p_{\mathrm{LO}}\approx\sqrt{2m_{p}\omega_{\mathrm{LO}}}\approx0.27$~\AA$^{-1}$ for LiF (parabolic estimate), and below it beyond. Its weight is large (Fr\"ohlich coupling; of order $(1-Z)/Z$ in total).
+\end{itemize}
+The optical threshold is the textbook one: in the Fr\"ohlich model, which has no acoustic branch, it is the only continuum, the dispersion bends over toward $E_{0}+\omega_{\mathrm{LO}}$, and the quasiparticle ceases to exist at an end point near $p_{\mathrm{LO}}$. In a real crystal both statements hold at once: the first real phonon that \emph{can} be emitted as $|\mathbf p|$ grows is acoustic, while the emission that \emph{matters} for the spectral weight is optical and sets in an order of magnitude later in momentum.
+
+The optical continuum affects the $\tau$ dependence well before $p_{\mathrm{LO}}$, from above: it is the dominant excited-state term of Eq.~\eqref{eq:two-sided}, and its decay rate $\Delta_{\mathrm{LO}}(\mathbf p)$ shrinks with momentum. With the parabolic estimate, $\Delta_{\mathrm{LO}}\approx71,\,52,\,20$~meV at $|\mathbf p|=0.08,\,0.16,\,0.23$~\AA$^{-1}$, i.e.\ $\Delta_{\mathrm{LO}}\tau=4.3,\,3.1,\,1.2$ at $\tau=60$~eV$^{-1}$ against $4.6$ at $\Gamma$. Relative to $\Gamma$, the LO part of the $\tau60\to\tau240$ shift scales as $(\Delta_{\mathrm{LO}}/\omega_{\mathrm{LO}})\,e^{(\omega_{\mathrm{LO}}-\Delta_{\mathrm{LO}})\tau}\approx1.3,\,3,\,8$ at those momenta (at fixed weight; an estimate, since the weights also change with $\mathbf p$). With an LO part of the $\Gamma$ shift of order $1$~meV (the $20^{3}$ value, where the acoustic gaps are large), this predicts excesses of the same order as those measured. The $\mathbf p$-dependent excess of the previous paragraph therefore has two candidate explanations with opposite implications:
+\begin{itemize}
+  \item acoustic continuum growing in from below: $\tau240$ is contaminated, $\tau60$ is closer to the quasiparticle;
+  \item optical continuum decaying more slowly from above: $\tau60$ is unconverged, $\tau240$ is closer.
+\end{itemize}
+The doubling scan separates them (shrinking vs.\ growing $|D_{k}|$), and so does the free-$\tau$ curve. Both thresholds can be located beforehand without new sampling, from the measured $E_{0}(\mathbf p)$ and the phonon table: evaluate $\min_{\qv,\nu}[E_{0}(\mathbf p-\qv)+\omega_{\nu}(\qv)]$ per branch on the grid.
+
+\paragraph{External phonon lines.} The sampled object is $G(\mathbf p,\tau)$ with a bare electron at both ends; its diagrams have no phonon line crossing $\tau=0$ or $\tau$. The $N$-phonon Green's functions of Mishchenko \emph{et al.}\ (\emph{Phys.\ Rev.\ B} \textbf{62}, 6317 (2000)), $G_{N}=\langle0|\,b_{\qv_{1}}\!\cdots b_{\qv_{N}}c_{\mathbf p-\sum\qv}\,e^{-\tau\hat H}\,c^{\dagger}_{\mathbf p-\sum\qv}b^{\dagger}_{\qv_{1}}\!\cdots b^{\dagger}_{\qv_{N}}|0\rangle$, add $N$ external phonon propagators. They have the same spectrum in the sector but different overlaps $Z^{(N)}_{\nu}$. Beyond a threshold the lowest state is ``polaron plus one real phonon'', whose overlap with $c^{\dagger}_{\mathbf p}|0\rangle$ is $O(1/N_{q})$ per state, so $G_{0}$ sees it only at very large $\tau$, whereas $G_{1}$ projects onto it directly. External phonons are thus the right tool for the continuum itself (its bottom, the phonon-number distribution, the vanishing of $Z$ at an end point). They do not remove the $\tau$ window: they enhance the continuum states, whereas the window problem is to suppress them, and no single correlator has the resonance as its $\tau\to\infty$ limit. The controlled routes to a resonance energy are the spectral function (analytic continuation of $G(\tau)$, ill-conditioned) or a matrix of correlators between $c^{\dagger}_{\mathbf p}$ and $c^{\dagger}_{\mathbf p-\qv}b^{\dagger}_{\qv}$ diagonalized as a generalized eigenvalue problem, which separates the states by overlap; neither is implemented.
+
+\paragraph{Free-$\tau$ and fixed-$\tau$ estimate the same curve, but not the same number.} Both ensembles sample the same $G(\mathbf p,\tau)$, so the per-bin free-$\tau$ energy and the fixed-$\tau$ energy are the same function $E(\mathbf p,\tau)$ of Eq.~\eqref{eq:spectral-energy}; at equal $\tau$ they must agree within errors, which is a code check and not a physics result. The scalar estimates differ. In the free-$\tau$ ensemble $\tau$ is distributed as $P(\tau)\propto G(\mathbf p,\tau)|_{\mu=0}\,e^{\mu\tau}$, and the thermodynamic estimator restricted to $\tau\ge\tau_{\mathrm{fit}}$ is the window average
+\begin{equation}
+  E_{0}^{\mathrm{thermo,free}}
+  =\frac{\int_{\tau_{\mathrm{fit}}}^{\tau_{\max}}d\tau\;G(\mathbf p,\tau)\,e^{\mu\tau}\,E(\mathbf p,\tau)}
+        {\int_{\tau_{\mathrm{fit}}}^{\tau_{\max}}d\tau\;G(\mathbf p,\tau)\,e^{\mu\tau}} ,
+  \qquad
+  E_{0}^{\mathrm{thermo,fixed}}=E(\mathbf p,\tau_{\max}) ,
+\end{equation}
+with $G$ taken at $\mu=0$. The free-$\tau$ number is thus $E$ at an effective $\tau$ between $\tau_{\mathrm{fit}}$ and $\tau_{\max}$ that depends on $\mu$: for $\mu<E_{0}$ the weight $e^{-(E_{0}-\mu)\tau}$ favours the lower edge, for $\mu\approx E_{0}$ it is flat, and $\mu>E_{0}$ favours the upper edge. Since $E(\tau)$ is non-increasing, $E_{0}^{\mathrm{thermo,free}}\ge E_{0}^{\mathrm{thermo,fixed}}$ at the same $\tau_{\max}$. The decay-fit energy is a third number, a single-exponential fit of $G$ over the same window. All three coincide if and only if $E(\mathbf p,\tau)$ is flat over $[\tau_{\mathrm{fit}},\tau_{\max}]$, i.e.\ the window of the previous paragraph contains the fit window. In particular, above threshold a free-$\tau$ run that is ``converged'' in the sense that enlarging $\tau_{\max}$ no longer changes the answer has converged to $E_{\mathrm{floor}}$, not to $E_{\mathrm{qp}}$, and a fixed-$\tau$ run at $\tau>\tau_{\mathrm{hi}}$ is biased in the same direction; convergence in $\tau$ and correctness of the quasiparticle energy are the same thing only for $p\le p_{c}$.
+
+\paragraph{Order of convergence tests.} The dependencies above fix the order in which the controls are established for a new material or momentum:
+\begin{enumerate}
+  \item \emph{Statistics} at fixed $(n,\mathbf p,\tau)$: warmup truncation, split-$\hat R$ and the blocking plateau (the \texttt{error-analysis} note). Every later comparison of two energies relies on these error bars.
+  \item \emph{Shape of $E(\mathbf p,\tau)$} on a cheap grid: one free-$\tau$ run per representative momentum ($\Gamma$ and the largest $|\mathbf p|$ of interest). The chemical potential matters only here, as a sampling-efficiency parameter (it shapes $P(\tau)$, not the per-bin $E$).
+  \item \emph{Choice of $\tau$} inside the window, then fixed-$\tau$ production. At fixed $\tau$, $\mu$ drops out.
+  \item \emph{Grid ladder} at that $\tau$ and the $1/n$ extrapolation (the \texttt{discretization} note).
+  \item \emph{$\tau$ guard at the largest grid} (and largest $|\mathbf p|$), because the window moves with $n$: one run at doubled $\tau$, or the doubling scan.
+  \item \emph{Finite $\mathbf p$}: the $\Gamma$-referenced excess at every momentum entering a mass fit; momenta failing it are excluded from the fit window.
+\end{enumerate}
+
+\section{Remote bands: the Allen--Heine--Cardona correction}
+\label{sec:ahc}
+
+The DiagMC is exact for the Hamiltonian $\hat H_{n}$ it samples: one Wannier band (the CBM), linear e--ph coupling. Two pieces of the physical band-edge renormalization are outside it: (i) Fan--Migdal virtual transitions into bands not included in the sampled manifold, and (ii) the Debye--Waller term (second order in the displacement at one vertex), which a linear-coupling DiagMC never generates. FEP-DMC adds both perturbatively (AHC, their ref.~36, 37), moving LiF(e) from $-0.408$ to $-0.538$~eV. This is a 130~meV correction, larger than every DiagMC systematic above. Consistently with the sampled manifold,
+\begin{equation}
+  \Delta E_{\mathrm{AHC}} = \mathrm{Re}\,\Sigma^{\mathrm{FM}}_{\mathrm{CBM}}\bigl(\varepsilon_{\mathrm{CBM}}\bigr)\Big|_{m\notin\{\mathrm{CBM}\}} + \Sigma^{\mathrm{DW}}_{\mathrm{CBM}}, \qquad
+  \Sigma^{\mathrm{FM}}_{n\kv}(\varepsilon)=\frac{1}{N_{q}}\sum_{m\nu\qv}|g_{mn\nu}(\kv,\qv)|^{2}\,\frac{1}{\varepsilon-\varepsilon_{m\kv+\qv}-\omega_{\nu\qv}} ,
+\end{equation}
+at $T=0$ (single carrier). The band sum runs over all Kohn--Sham bands, via Sternheimer for the high ones, and excludes the intraband CBM$\to$CBM term that the DiagMC already contains to all orders. The practical route and its pitfalls are in \texttt{plans/open/ahc-correction.md}.
+
+\end{document}

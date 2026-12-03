@@ -11,7 +11,7 @@ This repository is the ab-initio LiF polaron engine (`rmc-ab-initio`) plus its r
 - `calcs/` - every calculation, inputs and outputs: `calcs/<group>/…/<name>/` with `calc.yaml`, `config.yaml`, `jobs/<stamp>/` and `results/`. Tracked in git except the big outputs (`*.h5`, `*.bin`, `*.out`). Everything submitted to the cluster is a calculation (`ironmc calc new` / `calc start`). Read [docs/calculations.md](docs/calculations.md) before touching calculations, configs, submission, or the cluster workflow.
 - `runs/` (gitignored) - results of calculations made before `calcs/` held outputs (index: `runs/calcs.yaml`). Nothing writes there.
 - `notebooks/` - analysis runbooks (E₀ extrapolation, dispersion/mass, run statistics); their Python environment is `pyproject.toml` + `uv.lock` (`uv sync`, `uv run …`).
-- `docs/` - `calculations.md` (the calculation workflow), `journal.md` (implementation and results log), `latex/` (methodology note, glossary, symmetry-paths note).
+- `docs/` - `calculations.md` (the calculation workflow), `journal.md` (implementation and results log), `latex/` (methodology notes, glossary, symmetry-paths note; one directory per document).
 - `vsc5/` - cluster installation.
 
 ## Framework changes
@@ -57,7 +57,7 @@ Instructions for the user must be unambiguous: a numbered list of steps, each st
 
 - Plan files live in `plans/{open,active,done}/*.md` (gitignored, local), sorted by status: `open` = not started, `active` = partly done, `done` = implemented.
 - Prefer existing `type: summary` commit subjects such as `feat:`, `fix:`, `chore:`, `refactor:`, and `docs:`.
-- Document implementation chunks in docs/journal.md and physics notes and methodology in ./docs/latex/ab-initio-diagmc/ab-initio-diagmc.tex
+- Document implementation chunks in docs/journal.md and physics notes and methodology in the LaTeX notes under ./docs/latex/, one standalone document per directory (`<name>/<name>.tex`): `ab-initio-diagmc` (scope, goals, validation stages, data-preparation pitfalls), `discretization` (grid ladder, thermodynamic limit), `gpu-sampling` (vertex cache, GPU engine), `error-analysis` (warmup, blocking, R-hat), `estimators` (energy estimator, dispersion and mass, AHC). The notes must not `\ref` each other; refer to another note by name. A topic that fits none of them gets a new directory.
 - Project terminology is defined in ./docs/latex/glossary/glossary.tex — keep it current when new terms appear.
 - docs/calculations.md describes the calculation machinery as it is. Keep it current with every change to it, and keep history out of it (history goes in docs/journal.md).
 - Do not put plan checkpoint names (A1, B3, etc.) anywhere else. Plan files are ephemeral and may not exist at a later point.
