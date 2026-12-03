@@ -384,9 +384,17 @@ cycle, the same head count split into groups whose sizes add up to $n$
 \begin{equation}
   n=n_{\mathrm{short}}+n_{\mathrm{long}}=\sum_{\nu}n_{\nu},
 \end{equation}
-with $n_{\mathrm{long}}$ the arcs longer than a threshold $\Delta\tau^{*}$ (a few
-$1/\omega_{\mathrm{LO}}$), $n_{\nu}$ the arcs of phonon branch $\nu$, and additionally
-$n_{\mathrm{mid}}$, the arcs that cover $\tau/2$. Each group count is one more component
+with $n_{\mathrm{long}}$ the arcs longer than a threshold $\Delta\tau^{*}$, $n_{\nu}$
+the arcs of phonon branch $\nu$, and additionally $n_{\mathrm{mid}}$, the arcs that
+cover $\tau/2$. As implemented (slotmap engine) two thresholds are recorded,
+$\Delta\tau^{*}=\tau/16$ and $\tau/4$ with $\tau$ the current diagram length, which
+gives three duration classes: short ($\Delta\tau<\tau/16$), medium, and long
+($\Delta\tau>\tau/4$). For LiF at $\tau=240$~eV$^{-1}$ the first threshold is
+$15$~eV$^{-1}\approx1.2/\omega_{\mathrm{LO}}$. The blocking vector is then
+$(n,\mathrm{Re}\,\varphi,A,B,n_{>\tau/16},n_{>\tau/4},n_{\mathrm{mid}},n_{\nu=0},\dots)$,
+13 components for six branches. The flat and GPU engines keep the four-component vector:
+their host-side measurement sees only $(\tau,n,\varphi,E_{\mathrm{loc}})$ per cycle.
+Each group count is one more component
 of the vector handed to the blocking accumulator, which already stores all second moments
 between components. For every group $X$ this gives $g_{B}(X)$ and, because
 $\mathrm{Var}(\bar n_{B})=\sum_{X,Y}\mathrm{Cov}(\bar X_{B},\bar Y_{B})$, the share of
@@ -447,7 +455,8 @@ Each leg of each rank writes \texttt{diagnostics-rank\{r\}[-leg\{k\}].h5} next t
 batch dump, also when the leg ended inside the warmup. Its blocking moments cover the
 legs \texttt{blocking\_first\_leg} to $k$ (a root attribute), so the analysis uses a
 rank's last file and, if that one does not reach back to leg $0$, the last file before
-its first leg, and so on. Trace blocks restart at each leg;
+its first leg, and so on. The components of the blocking vector are named in the
+\texttt{observables} attribute of the \texttt{blocking} group. Trace blocks restart at each leg;
 offline they are placed at the leg's cycle offset and summed per chain on one run-global
 logarithmic grid, which removes the bursts of very short blocks at each leg start. \texttt{export} converts the batch
 dumps to one HDF5 file with one row per batch. The analysis is

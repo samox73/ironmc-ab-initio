@@ -51,6 +51,7 @@ def load_diagnostics(paths):
             leg |= {"chain": f["chain"][:], "cycles": f["cycles"][:]}
             leg |= {"trace": f["trace/sums"][:], "start": f["trace/start"][:]}
             leg["fields"] = [name.decode() for name in f["trace"].attrs["fields"]]
+            leg["observables"] = [name.decode() for name in f["blocking"].attrs["observables"]]
         legs.append(leg)
     legs.sort(key=lambda leg: (leg["rank"], leg["leg"]))
     # A file whose accumulators were continued supersedes the files of the legs it covers:
@@ -271,10 +272,10 @@ def chain_levels(legs):
     chains = np.unique(np.concatenate([leg["chain"] for leg in legs]))
     n_legs = max(leg["leg"] for leg in legs) + 1
     levels = max(leg["n"].shape[1] for leg in legs)
-    shape = (n_legs, len(chains), levels)
+    shape, d = (n_legs, len(chains), levels), legs[0]["sum"].shape[-1]
     out = {"n": np.zeros(shape)}
-    out |= {key: np.zeros(shape + (4,)) for key in ("sum", "first", "last")}
-    out |= {key: np.zeros(shape + (4, 4)) for key in ("outer", "lag")}
+    out |= {key: np.zeros(shape + (d,)) for key in ("sum", "first", "last")}
+    out |= {key: np.zeros(shape + (d, d)) for key in ("outer", "lag")}
     for leg in legs:
         if not leg["blocking_live"]:
             continue
@@ -329,6 +330,7 @@ def blocking_results(r):
     scale = np.sqrt(cycles * r.steps_per_cycle / r.merged["steps_done"])
     results = {}
     for name, w in projections.items():
+        w = np.pad(w, (0, len(total) - 4))                  # sub-counts, if recorded
         result = results[name] = blocking(moments, w)
         j = result["plateau"]
         if j is not None:
@@ -336,6 +338,48 @@ def blocking_results(r):
             result["tau_int"] = result["error"] ** 2 / (2 * result["eps"][0] ** 2)
             result["ensemble_error"] = result["error"] * scale
     return results
+
+
+# ---------------------------------------------------------------- sub-counts
+
+
+def subcounts(r, last=5):
+    """Which arcs carry the order's slow mode. Per group of arcs and block length B = 2^k
+    (the `last` longest usable levels): g = B·Var(block mean)/Var(one cycle), which
+    flattens at 2 τ_int once blocks are longer than the group's slowest mode, and the
+    group's share of the order's block variance, Cov(n_group, n)/Var(n) at that B.
+    A group whose g and share keep growing while the others are flat is the slow mode."""
+    names = r.legs[0]["observables"]
+    if len(names) == 4:
+        print("no sub-counts in this run's diagnostics")
+        return
+    m = chain_levels(r.legs)
+    n = m["n"].sum(axis=0)                                  # (chains, levels)
+    usable = (n >= N_MIN).all(axis=0)
+    levels = int(np.argmin(usable)) if not usable.all() else usable.size
+    n = n[:, :levels, None]
+    mean = m["sum"].sum(axis=0)[:, :levels] / n             # per chain
+    cov = m["outer"].sum(axis=0)[:, :levels] / n[..., None] - mean[..., :, None] * mean[..., None, :]
+    cov = cov.mean(axis=0)                                  # (levels, d, d), chains pooled
+    # Groups: the recorded components plus the duration classes they imply.
+    groups = {name: np.eye(len(names))[i] for i, name in enumerate(names) if i == 0 or i >= 4}
+    e = lambda name: np.eye(len(names))[names.index(name)]
+    groups["n_short"] = e("order") - e("n_gt_tau16")
+    groups["n_medium"] = e("n_gt_tau16") - e("n_gt_tau4")
+    ks = range(max(levels - last, 0), levels)
+    head = "".join(f"{f'2^{k}':>10s}" for k in ks)
+    width = len(head)
+    print(f"{'':31s}{'g = B·Var_B/Var_1, block length B':<{width}s}   share of the order's block variance")
+    print(f"{'':12s}{'mean':>8s} {'sd':>7s}   {head}   {head}")
+    order = groups["order"]
+    for name, w in groups.items():
+        var = np.einsum("kij,i,j->k", cov, w, w)
+        share = np.einsum("kij,i,j->k", cov, w, order) / np.einsum("kij,i,j->k", cov, order, order)
+        g = "".join(f"{2.0**k * var[k] / var[0]:10.0f}" if var[0] > 0 else f"{'-':>10s}" for k in ks)
+        sh = "".join(f"{share[k]:10.3f}" for k in ks)
+        print(f"{name:12s}{mean.mean(axis=0)[0] @ w:8.2f} {np.sqrt(var[0]):7.2f}   {g}   {sh}")
+    print("short: duration < τ/16, medium: τ/16 … τ/4, n_gt_tau4: longer; n_mid: arcs covering τ/2; n_nu<i>: phonon branch i.")
+    print("Shares of short + medium + n_gt_tau4 sum to 1, and so do the branches'.")
 
 
 # ---------------------------------------------------------------- R-hat

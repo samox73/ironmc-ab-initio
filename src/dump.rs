@@ -20,7 +20,7 @@ type BoxResult<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const DUMP_MAGIC: &[u8; 8] = b"RMCDUMP\0";
 const CKPT_MAGIC: &[u8; 8] = b"RMCCKPT\0";
 const SLOT_CKPT_MAGIC: &[u8; 8] = b"RMCSCKP\0";
-const BLOCKING_MAGIC: &[u8; 8] = b"RMCBLCK\0";
+const BLOCKING_MAGIC: &[u8; 8] = b"RMCBLK2\0";
 const FORMAT_VERSION: u32 = 1;
 
 fn write_header(writer: &mut impl std::io::Write, magic: &[u8; 8]) -> BoxResult<()> {

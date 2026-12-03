@@ -245,6 +245,11 @@ reference; this file only defines the words.
   $(n,\mathrm{Re}\,\varphi,A,B)$ online, so the analysis runs offline for any linear
   combination.
 
+\term{Sub-counts} The order split into groups of arcs, recorded per cycle in the
+  blocking vector of slotmap runs: arcs longer than $\tau/16$, longer than $\tau/4$,
+  arcs covering $\tau/2$, and one count per phonon branch. Their block variances show
+  which arcs carry a slow mode of the order.
+
 \term{Integrated autocorrelation time $\tau_{\mathrm{int}}$} Per observable:
   $\tfrac12+\sum_{t\geq1}\rho(t)$; the variance of a mean over $N$ correlated measurements
   is $2\tau_{\mathrm{int}}\sigma^{2}/N$. Sets the statistical error; obtained from the
