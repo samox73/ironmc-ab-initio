@@ -413,3 +413,13 @@ To find the diagrams behind the order's slow mode, the order is recorded split i
 - `notebooks/runstats.py`: blocking dimension read from the file; `subcounts(r)` prints per group mean, sd, g_B and the share of the order's block variance at the five longest usable block lengths. Runs without sub-counts print one line. New cell in `statistics.ipynb`.
 - Cost: the blocking part of the diagnostics file grows by (13/4)² ≈ 10×, to about 40 MB per leg for 640 chains (estimate, not measured).
 - Smoke run (n = 20 table, 2 chains, two `run-cpu` legs of 20 000 measured cycles, not equilibrated): 13 observables, `blocking_first_leg = 0`, shares of short + medium + long sum to 1, as do the branches'. Arcs longer than τ/4 are almost absent there (mean 0.01), arcs longer than τ/16 average 6.7 of 69.
+
+## e0-fit.tau240.n40-subcounts after four legs (2026-12-03)
+
+640 chains, 3.3 × 10⁶ measured cycles each, blocks up to 2¹⁷ cycles (below the slow mode's τ ≈ 3 × 10⁵, so shares still drift). Slow part = growth of B·Cov_B over the last doubling of B (new column in `rs.subcounts`).
+
+- Share of the order's variance, one cycle → blocks of 2¹⁷ → slow part: short 0.766 → 0.596 → 0.556; medium (τ/16–τ/4, 14 % of the arcs) 0.228 → 0.392 → 0.430; longer than τ/4 (0.22 arcs) 0.006 → 0.011 → 0.014; LO 0.888 → 0.892 → 0.865; the five other branches 0.112 → 0.108 → 0.135.
+- The mode is collective: short–medium correlation 0.27 per cycle, 0.91 in the slow part. The duration split does not isolate it.
+- The non-LO branches are the slowest group (lag-1 autocorrelation of 2¹⁷ block means 0.48; short 0.24, medium 0.32, LO 0.28) and the sign is most anticorrelated with them (−0.37; order −0.23).
+- Lead–lag from the lag moments is symmetric to three digits, as it must be for a reversible chain: the data cannot say which group drives.
+

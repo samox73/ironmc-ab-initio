@@ -1,0 +1,22 @@
+title: Dispersion sweep 120³
+status: open
+question: 'Polaron mass from E(p) at |p| <= 0.08 1/A, where E(p) is tau-converged: 0.1 meV per point.'
+run: ironmc dispersion point 120 --cpu
+slurm:
+  array_dirs:
+  - x1
+  - x2
+  - x3
+  - l1
+  - l2
+  - l3
+  partition: zen3_0512
+  devel: true
+  ranks: 5
+  rounds: 12
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-08T11:10:22+01:00
+closed_at: null
+outcome: null
+notes: []

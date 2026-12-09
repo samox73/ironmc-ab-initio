@@ -446,6 +446,35 @@ long arcs.}
 \label{fig:subcounts}
 \end{figure}
 
+\paragraph{Sub-counts after four legs ($40^{3}$, $\tau=240$).}
+640 chains, $3.3\times10^{6}$ measured cycles each, usable blocks up to $2^{17}$ cycles
+(shorter than the slow mode, $\tau\approx3\times10^{5}$, so all shares still drift).
+To isolate the slow part, take the growth of $B\,\mathrm{Cov}_{B}$ over the last doubling
+of $B$: modes faster than the blocks have saturated and cancel in the difference.
+\begin{center}
+\begin{tabular}{lrrrr}
+group & mean count & share, one cycle & share, $B=2^{17}$ & share, slow part\\\hline
+short ($\Delta\tau<\tau/16$) & 81.7 & 0.766 & 0.596 & 0.556\\
+medium ($\tau/16$--$\tau/4$) & 13.7 & 0.228 & 0.392 & 0.430\\
+long ($>\tau/4$) & 0.22 & 0.006 & 0.011 & 0.014\\
+LO branch & 85.6 & 0.888 & 0.892 & 0.865\\
+other five branches & 10.0 & 0.112 & 0.108 & 0.135
+\end{tabular}
+\end{center}
+Three statements follow. (i) Arcs longer than $\tau/4$ are too few to matter; the
+over-represented class is $\tau/16$ to $\tau/4$, which holds 14\,\% of the arcs and
+43\,\% of the slow part. (ii) The slow mode is collective: in the slow part the short
+and medium counts are correlated with coefficient $0.91$ (per cycle: $0.27$), and the
+short arcs still hold 56\,\% of it. A split by duration therefore does not isolate the
+mode; the whole diagram gains and loses arcs together, the longer ones more strongly
+relative to their number. (iii) The non-LO branches are the slowest group: the lag-one
+autocorrelation of their $2^{17}$-cycle block means is $0.48$, against $0.24$ (short),
+$0.32$ (medium) and $0.28$ (LO), and the sign is most strongly anticorrelated with them
+($-0.37$ at $2^{17}$, order: $-0.23$). Which group drives and which follows cannot be
+read from these data: the chain is reversible, so equilibrium cross-correlations are
+symmetric under time reversal (checked: lead and lag coefficients agree to three
+digits), and no lead--lag asymmetry exists.
+
 In the first run (one leg, $4\times10^{4}$ warmup cycles) $E_{0}$ was stationary
 from $2.7\times10^{4}$ cycles and its late-minus-early difference is
 $-0.45\pm0.45$~meV: no detectable effect on $E_{0}$ at the present error of $0.2$~meV.

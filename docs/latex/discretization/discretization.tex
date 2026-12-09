@@ -7,6 +7,7 @@
 
 \newcommand{\kv}{\mathbf{k}}
 \newcommand{\qv}{\mathbf{q}}
+\newcommand{\Rv}{\mathbf{R}}
 
 \title{\texttt{rmc-ab-initio}: grid discretization\\ and the thermodynamic limit}
 \author{Samuel Recker}
@@ -30,6 +31,24 @@ $1/n$-neighbourhood of $\Gamma$, $E_{0}(n)$ converges from above with a leading 
 linear in $1/n$, and the thermodynamic limit is read off a $1/n\to0$ extrapolation
 over a ladder of grids --- the same methodology as FEP-DMC, whose
 LiF benchmarks are $E_{0}(20^{3})=-0.248$~eV and $-0.408$~eV extrapolated.
+
+\paragraph{Two grids: coarse ($8^{3}$) and fine ($n^{3}$).} The $8\times8\times8$ grid of the DFT/DFPT calculation and the $n^{3}$ grid of the ladder control different errors. On the coarse grid the bands, phonons and coupling are computed and transformed to the Wannier representation, $g(\Rv_{e},\Rv_{p})$, where they decay with distance. Because of that decay the Fourier sum back to $g(\kv,\qv)$ can be evaluated at any $\kv,\qv$: the coarse grid fixes how many lattice vectors $\Rv$ are kept, i.e.\ the accuracy of the interpolated \emph{functions} $\varepsilon(\kv)$, $\omega_{\nu}(\qv)$, $g_{\nu}(\kv,\qv)$ (the long-range polar part is not interpolated but added analytically). The fine grid is where these functions are tabulated and where the momentum sums of the diagrams run; it fixes how well a sum $\frac{1}{N_{q}}\sum_{\qv}$ approximates the Brillouin-zone integral. Raising $n$ needs no new DFT calculation, only a new table.
+
+\paragraph{Why the leading error is $1/n$.} Near $\Gamma$ the coupling is $|g(\qv)|^{2}\propto1/q^{2}$, which is integrable in three dimensions but infinite at $\qv=0$, so the grid sum omits that point. The omitted point stands for a cell of volume $V_{\mathrm{BZ}}/n^{3}$, i.e.\ linear size $\propto1/n$, whose share of the integral is
+\[
+  \int_{\text{cell}}\frac{d^{3}q}{q^{2}}\;\propto\;\int_{0}^{c/n}\frac{4\pi q^{2}\,dq}{q^{2}}\;\propto\;\frac{1}{n}
+\]
+($c$ a constant of the order of the zone size). The discrete Hamiltonian therefore lacks a fraction $\propto1/n$ of the polar coupling, binds less, and $E_{0}(n)$ approaches $E_{\infty}$ from above linearly in $1/n$.
+
+\paragraph{What adds information to the fit.} Runs at the same $n$ with other seeds estimate the same number $E_{0}(n)$: they shrink its error bar exactly as more chains or steps do, and add no point on the $1/n$ axis. The fit model is constrained by the number of distinct grids and their spread in $1/n$; intermediate grids ($n=32,50,\dots$) add degrees of freedom, seeds do not.
+
+\paragraph{Several limits at once.} A measured value depends on the grid $n$, the number of retained components $R$ and the projection time $\tau$. When each deviation is small, it is expanded to first order around the target $(n\to\infty,\ R=R_{\max},\ \tau\to\infty)$:
+\[
+  E(n,R,\tau)\;=\;E_{\infty}\;+\;\frac{C}{n}\;+\;\Delta_{\mathrm{rank}}(R)\;+\;\Delta_{\tau}(\tau)\;+\;\text{(products of these)} .
+\]
+The corrections add; their uncertainties add in quadrature. Only the largest one is extrapolated with a full ladder ($C/n$ is tens of meV); the others are measured once, as the difference of two runs that differ in that parameter only, and applied or quoted as systematics ($\Delta_{\mathrm{rank}}(800)=0.5\pm0.3$~meV at $20^{3}$, $\Delta_{\tau}(240)-\Delta_{\tau}(60)=-2.83\pm0.13$~meV). The neglected products are tested by measuring one correction at several values of another parameter: the $\tau$ shift is the same for all $n\ge40$, and $\Delta_{\mathrm{rank}}$ agrees between $8^{3}$ and $20^{3}$. For a difference such as $E_{0}(\mathbf p)-E_{0}(\Gamma)$ at equal $(n,R,\tau)$ every correction that does not depend on $\mathbf p$ cancels; what remains is the $\mathbf p$-dependence of $C$ (the missing coupling lowers the mass at finite $n$, so the mass needs its own $1/n$ extrapolation) and of $\Delta_{\tau}$ (the \texttt{estimators} note).
+
+\paragraph{Memory.} The table stores, per grid point, the two factor tables of the short-range coupling: $R\,(1+n_{\mathrm{modes}})$ complex numbers for $R$ retained components, plus small arrays. Its size is therefore proportional to $R\,n^{3}$: $R=800$ instead of the uncompressed $1600$ halves it ($2.9$~GB at $40^{3}$, about $72$~GiB at $120^{3}$ in single precision). The cost of one vertex evaluation, a dot product of length $R$, halves as well. The EPW input tensor itself ($0.7$~GB, coarse grid) is unaffected.
 
 \paragraph{The LiF ladder and its error budget.} Banked rungs: $\tau=60$~eV$^{-1}$ at $n=20,32,40,50,60,80,100,120$ and $\tau=240$~eV$^{-1}$ at $n=20,40,60,80,100,120$ (runbook \texttt{notebooks/LiF-e0-gamma-extrapolation.ipynb}). Only the leading $u=1/n$ term has a physical origin (the missing $\Gamma$ cell), so the model $E_{0}(u)=E_{\infty}+Cu+Du^{2}$ is fitted by weighted least squares, and the spread over fit models and windows is quoted as a separate systematic. For $\tau=240$ the quadratic fit over all rungs gives $E_{\infty}=-0.4063\pm0.0006$~eV ($\chi^{2}_{\mathrm{red}}=1.4$). Acceptable alternatives ($\chi^{2}_{\mathrm{red}}\le2.2$, own error $\le2$~meV: linear from $n\ge40$, linear through the three largest grids as in FEP-DMC, quadratic from $n\ge40$) span $-0.4064\ldots-0.4048$~eV, i.e.\ a fit-model systematic of $\pm0.8$~meV. Underdetermined fits (cubic on five points, own error $\approx6$~meV) are uninformative rather than competing models, and are excluded. An independent route agrees: the $\tau$ shift $E_{0}(\tau240)-E_{0}(\tau60)$ is $n$-independent for $n\ge40$ ($-2.83\pm0.13$~meV), and adding it to the better-conditioned eight-rung $\tau60$ quadratic fit ($-0.4030\pm0.0002$~eV) gives $-0.4058$~eV. The compression systematic $\Delta_{\mathrm{rank}}(800)=+0.5\pm0.3$~meV (at $20^{3}$) is below the fit-model systematic. The $\tau$ systematic is certified by a $\tau=480$~eV$^{-1}$ guard at $n=120$ (pending). Current quote: $E_{\infty}=-0.4063\pm0.0010$~eV (stat.\ and fit model combined), before the $\tau$ guard.
 

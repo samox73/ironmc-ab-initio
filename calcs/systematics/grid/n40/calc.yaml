@@ -1,0 +1,18 @@
+title: Dispersion sweep 40³
+status: open
+question: 'Grid axis (R 800, tau 240): E(p) at 0.068 and 0.078 1/A on 40^3; with n80 and n120 gives the grid dependence of the mass.'
+run: ironmc dispersion point 40 --cpu
+slurm:
+  array_dirs:
+  - x1
+  - l1
+  partition: zen3_0512
+  devel: true
+  ranks: 5
+  rounds: 6
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-09T13:47:41+01:00
+closed_at: null
+outcome: null
+notes: []

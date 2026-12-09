@@ -1,0 +1,15 @@
+title: ''
+status: open
+question: 'Rank axis: l1 (0.068 1/A) uncompressed; against systematics.grid.n40 l1.'
+run: ironmc cpu run 40 --rank-table 1600 --p-ext [0.025 0.025 0.025]
+slurm:
+  devel: true
+  ranks: 5
+  rounds: 6
+blocked_by:
+- tables.n40-r1600
+derived_from: null
+opened_at: 2026-12-09T13:47:42+01:00
+closed_at: null
+outcome: null
+notes: []

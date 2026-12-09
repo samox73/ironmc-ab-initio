@@ -1,0 +1,18 @@
+title: Dispersion sweep 80³
+status: open
+question: 'Grid axis (R 800, tau 240): E(p) at 0.068 and 0.078 1/A on 80^3.'
+run: ironmc dispersion point 80 --cpu
+slurm:
+  array_dirs:
+  - x2
+  - l2
+  partition: zen3_0512
+  devel: true
+  ranks: 5
+  rounds: 8
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-09T13:47:41+01:00
+closed_at: null
+outcome: null
+notes: []

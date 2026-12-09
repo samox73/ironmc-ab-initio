@@ -1,0 +1,15 @@
+title: ''
+status: open
+question: 'Rank axis (n 40, tau 240): Gamma with the uncompressed vertex; against e0-fit.tau240.n40.'
+run: ironmc cpu run 40 --rank-table 1600
+slurm:
+  devel: true
+  ranks: 5
+  rounds: 6
+blocked_by:
+- tables.n40-r1600
+derived_from: null
+opened_at: 2026-12-09T13:47:41+01:00
+closed_at: null
+outcome: null
+notes: []

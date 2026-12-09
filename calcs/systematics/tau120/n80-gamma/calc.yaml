@@ -1,0 +1,14 @@
+title: ''
+status: open
+question: 'Tau axis (n 80, R 800): Gamma at tau 120.'
+run: ironmc cpu run 80
+slurm:
+  devel: true
+  ranks: 5
+  rounds: 6
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-09T13:47:41+01:00
+closed_at: null
+outcome: null
+notes: []

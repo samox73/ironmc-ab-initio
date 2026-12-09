@@ -370,16 +370,20 @@ def subcounts(r, last=5):
     head = "".join(f"{f'2^{k}':>10s}" for k in ks)
     width = len(head)
     print(f"{'':31s}{'g = B·Var_B/Var_1, block length B':<{width}s}   share of the order's block variance")
-    print(f"{'':12s}{'mean':>8s} {'sd':>7s}   {head}   {head}")
+    print(f"{'':12s}{'mean':>8s} {'sd':>7s}   {head}   {head} {'slow part':>10s}")
+    # B·Cov still gained over the last doubling of B: modes faster than the blocks have saturated
+    # and drop out, so this is the covariance of the slow part alone.
+    slow = 2.0 ** (levels - 1) * cov[-1] - 2.0 ** (levels - 2) * cov[-2]
     order = groups["order"]
     for name, w in groups.items():
         var = np.einsum("kij,i,j->k", cov, w, w)
         share = np.einsum("kij,i,j->k", cov, w, order) / np.einsum("kij,i,j->k", cov, order, order)
         g = "".join(f"{2.0**k * var[k] / var[0]:10.0f}" if var[0] > 0 else f"{'-':>10s}" for k in ks)
         sh = "".join(f"{share[k]:10.3f}" for k in ks)
-        print(f"{name:12s}{mean.mean(axis=0)[0] @ w:8.2f} {np.sqrt(var[0]):7.2f}   {g}   {sh}")
+        print(f"{name:12s}{mean.mean(axis=0)[0] @ w:8.2f} {np.sqrt(var[0]):7.2f}   {g}   {sh} {(w @ slow @ order) / (order @ slow @ order):10.3f}")
     print("short: duration < τ/16, medium: τ/16 … τ/4, n_gt_tau4: longer; n_mid: arcs covering τ/2; n_nu<i>: phonon branch i.")
-    print("Shares of short + medium + n_gt_tau4 sum to 1, and so do the branches'.")
+    print("Shares of short + medium + n_gt_tau4 sum to 1, and so do the branches'. slow part: share of the growth of")
+    print("B·Var_B(order) over the last doubling of B, i.e. of the modes slower than the blocks.")
 
 
 # ---------------------------------------------------------------- R-hat

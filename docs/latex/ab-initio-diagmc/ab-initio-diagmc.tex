@@ -184,6 +184,63 @@ blocks to enforce the acoustic sum rule. Diagonalizing $D^{\mathcal{S}}+\Dlong$
 (mass-reduced) gives the physical branches $\omega_{\qv\nu}$ and eigenvectors
 $\mathbf{e}_{\kappa\nu}(\qv)$ that enter Eq.~\eqref{eq:longrange}.
 
+\paragraph{In what sense $\glong$ is ``exact''.}
+Three statements must be kept apart.
+\begin{enumerate}
+  \item \emph{The $1/q$ coefficient is exact.} Displacing ion $\kappa$ by $\mathbf{u}$
+    creates a dipole $\Zst_{\kappa}\cdot\mathbf{u}$, where $\Zst_{\kappa}$ is the Born
+    effective charge tensor of that ion (polarization induced per unit displacement at
+    zero macroscopic field, in units of $e$). Far from the ion, i.e.\ for
+    $q\to0$, the potential felt by an electron is the dipole potential screened by the
+    clamped-ion electronic dielectric tensor $\epsinf$; all microscopic detail is
+    contained in $\Zst$ and $\epsinf$. Vogl showed from many-body theory that the leading
+    term of the vertex,
+    \begin{equation}
+      g_{mn\nu}(\kv,\qv\to0) \;=\; i\,\frac{4\pi e^{2}}{\Omega}\sum_{\kappa}
+      \left(\frac{\hbar}{2M_{\kappa}\omega_{\nu\qv}}\right)^{\!1/2}
+      \frac{\qv\cdot\Zst_{\kappa}\cdot\mathbf{e}_{\kappa\nu}}{\qv\cdot\epsinf\cdot\qv}\,
+      \delta_{mn} \;+\; O(q^{0}),
+      \label{eq:vogl}
+    \end{equation}
+    holds exactly when $\Zst$ and $\epsinf$ are the exact response functions
+    (\href{https://doi.org/10.1103/PhysRevB.13.694}{Vogl, PRB \textbf{13}, 694 (1976)};
+    first-principles form:
+    \href{https://doi.org/10.1103/PhysRevLett.115.176401}{Verdi and Giustino, PRL
+    \textbf{115}, 176401 (2015)},
+    \href{https://doi.org/10.1103/PhysRevB.92.054307}{Sjakste \emph{et al.}, PRB
+    \textbf{92}, 054307 (2015)}). This is an asymptotic statement about one term, not
+    about the whole vertex.
+  \item \emph{Everything else in Eq.~\eqref{eq:longrange} is a convention.} The
+    $\Gv\neq0$ terms, the Gaussian Ewald factor and the replacement of the Bloch overlap
+    $\langle\psi_{m\kv+\qv}|e^{i(\qv+\Gv)\cdot\mathbf{r}}|\psi_{n\kv}\rangle$ by
+    $[U_{\kv+\qv}U_{\kv}^{\dagger}]_{mn}$ only make $\glong$ periodic and smooth away
+    from $\qv=0$. Since $\gshort=g^{\mathrm{DFPT}}-\glong$ on the coarse grid, any smooth
+    change of $\glong$ is compensated by $\gshort$ and the sum is unchanged at the coarse
+    points. In this note ``exact long-range term'' therefore means: evaluated in closed
+    form at every $\qv$, never interpolated or compressed. It does not mean that $\glong$
+    is the full physical long-range coupling.
+  \item \emph{The remainder is not strictly short-ranged.} The next multipole order is
+    $O(q^{0})$ but depends on the direction $\hat{\qv}$, so it is still non-analytic at
+    $\qv=0$: dynamical quadrupoles, plus Berry-connection and electric-field terms
+    (\href{https://doi.org/10.1103/PhysRevLett.125.136601}{Brunin \emph{et al.}, PRL
+    \textbf{125}, 136601 (2020)};
+    \href{https://doi.org/10.1103/PhysRevLett.125.136602}{Jhalani \emph{et al.}, PRL
+    \textbf{125}, 136602 (2020)};
+    \href{https://doi.org/10.1103/PhysRevB.102.125203}{Park \emph{et al.}, PRB
+    \textbf{102}, 125203 (2020)}). These stay in $\gshort$ and limit the accuracy of its
+    Wannier interpolation near $\Gamma$. In rocksalt LiF both ions sit on inversion
+    centres, so the dynamical quadrupole tensors vanish by symmetry; the size of the
+    other $O(q^{0})$ terms has not been checked here.
+\end{enumerate}
+Approximations in the ingredients, independent of the above: $\Zst$, $\epsinf$ and the
+phonons come from DFPT (semilocal functionals overestimate $\epsinf$); the screening is
+static and electronic only, which requires $\hbar\omega_{\mathrm{LO}}\ll E_{\mathrm{gap}}$
+(safe in LiF, wrong in doped or metallic systems); the lattice is harmonic. The
+machine-precision checks of P6--P7 validate the implementation against \textsc{epw}, not
+these physical approximations. Consequence for the grid extrapolation: the leading $1/n$
+error of $E_{0}(n)$ depends only on the coefficient in Eq.~\eqref{eq:vogl}, so it is known
+exactly given $\Zst$ and $\epsinf$.
+
 \section{Non-goals (deliberate scope of the first prototype)}
 \label{sec:nongoals}
 

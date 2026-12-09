@@ -1,0 +1,12 @@
+title: ''
+status: open
+question: Uncompressed 40^3 table for the rank axis.
+run: ironmc tables build 40 --rank 1600
+slurm:
+  devel: true
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-09T13:47:41+01:00
+closed_at: null
+outcome: null
+notes: []

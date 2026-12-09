@@ -1,0 +1,18 @@
+title: Dispersion sweep 80³
+status: open
+question: 'Tau axis (n 80, R 800): E(p) at tau 60; does the tau shift depend on p below 0.08 1/A?'
+run: ironmc dispersion point 80 --cpu
+slurm:
+  array_dirs:
+  - x2
+  - l2
+  partition: zen3_0512
+  devel: true
+  ranks: 5
+  rounds: 4
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-09T13:47:41+01:00
+closed_at: null
+outcome: null
+notes: []

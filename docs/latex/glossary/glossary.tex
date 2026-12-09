@@ -112,6 +112,8 @@ reference; this file only defines the words.
 
 \term{Acoustic-emission (Landau) threshold} The momentum $p_{c}=m_{p}c_{s}$ beyond which the polaron moves faster than sound, so that polaron + one acoustic phonon has lower energy than the quasiparticle at the same total momentum. Beyond it the fixed-$\tau$ estimator's $\tau\to\infty$ limit is the continuum bottom, not the quasiparticle energy. For LiF(e), $p_{c}\approx0.015$~\AA$^{-1}$, below every nonzero grid momentum.
 
+\term{Coarse grid / fine grid} The coarse grid ($8\times8\times8$ for LiF) is the $\kv$/$\qv$ grid of the DFT/DFPT calculation; it sets the accuracy of the Wannier-interpolated functions $\varepsilon(\kv)$, $\omega_{\nu}(\qv)$, $g_{\nu}(\kv,\qv)$. The fine grid ($n^{3}$, $n=20\ldots120$) is where those functions are tabulated and where the diagram momentum sums run; it sets the discretization error $\propto1/n$ removed by the grid ladder. Changing $n$ needs a new table, not a new DFT calculation (the \texttt{discretization} note).
+
 \term{Continuum states / continuum floor} In the sector of total momentum $\mathbf p$: eigenstates that are the polaron at $\mathbf p-\qv$ plus one real phonon $\qv$, with energy $E_{\mathrm{qp}}(\mathbf p-\qv)+\omega(\qv)$ (a dense ladder of levels on the grid, a continuum as $n\to\infty$). The floor is their minimum over $\qv$; above the Landau threshold it is $E_{0}+c_{s}p-\tfrac12m_{p}c_{s}^{2}$, below the quasiparticle by $(p-p_{c})^{2}/2m_{p}$.
 
 \term{Optical-emission threshold} The momentum $p_{\mathrm{LO}}\approx\sqrt{2m_{p}\omega_{\mathrm{LO}}}$ ($\approx0.27$~\AA$^{-1}$ for LiF(e)) at which the quasiparticle reaches $E_{0}+\omega_{\mathrm{LO}}$, the bottom of the polaron + LO-phonon continuum. The textbook (Fr\"ohlich) end point of the dispersion. Below it the LO continuum is an excited-state contamination whose gap $\omega_{\mathrm{LO}}-p^{2}/2m_{p}$ closes with momentum.
@@ -344,6 +346,11 @@ time because only the independence of chains is used.
   $g^{\mathcal L}$ (Verdi--Giustino form, Ewald-summed) exactly, never compressed.
   The split lives in the Cartesian displacement basis and carries an electron
   band-rotation factor (pitfall P6).
+
+\term{Dynamical quadrupole} The next multipole order of the long-range vertex after the
+  dipole ($\mathbf{Z}^{*}$) term: $O(q^{0})$ but direction-dependent, hence still
+  non-analytic at $\qv=0$. Not part of $g^{\mathcal L}$; it stays in $g^{\mathcal S}$.
+  Vanishes by symmetry for ions on inversion centres (both ions in rocksalt LiF).
 
 \term{Polar restoration of the dynamical matrix} The same subtraction applies to the
   dynamical matrix: the rigid-ion dipole--dipole term (Gonze form, EPW
