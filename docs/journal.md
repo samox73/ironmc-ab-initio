@@ -444,3 +444,17 @@ To find the diagrams behind the order's slow mode, the order is recorded split i
 - Instructions in the inner loop: about 35 per component before, 19 per 4 components now (disassembly of the release binary).
 - Numbers change at rounding level: on the n = 20 production table the new and the elementwise path differ by 2.5 × 10⁻¹⁵ relative to the largest |g| (200 000 sampled vertices). Trajectories are therefore no longer bit-identical to runs of older binaries, and a calculation resumed across this change continues a statistically equivalent but different trajectory.
 - Benchmark: `cargo bench-compare mc` (example `mc_bench`: one chain, n = 40 table, τ = 240 config, reaches mean order 95).
+- Measured (2026-12-15). Laptop, `cargo bench-compare mc`, one pinned core, 5 runs, governor `powersave`: 29 656 → 91 828 steps/s, +210% ± 66%. One zen3_0512_devel node (job 9071850), one run each, n = 120, τ = 240, 128 chains, about 200 s: 2.49 × 10⁶ → 3.37 × 10⁶ steps/s including warmup, a factor 1.36. The factor on 128 cores is much smaller than on one core: with all cores busy the step rate is set by fetching table rows from memory, not by the arithmetic.
+
+## Cached vertex amplitudes in the slotmap engine (2026-12-15, branch `performance`; code in `../ironmc`, crate `rmc-diagmc`)
+
+Each diagram vertex now stores its amplitude g(k, q, ν) (`Vertex::g`), with k the electron momentum under the arc: the outgoing momentum for the emitting endpoint, the incoming one for the absorbing endpoint. An arc's factor is g_left · conj(g_right).
+
+- Why: `changed_arc_factors` evaluated four amplitudes per changed arc (old and new factor, two endpoints each). The old ones are known, and an endpoint outside the changed τ range keeps its amplitude. Now only the endpoints inside the range are evaluated: one per vertex in the range, plus two for an inserted arc and none for a removed one.
+- How: `insert_arc_ratio` and `remove_arc_ratio` take a scratch buffer `new_g` and fill it with the new amplitudes; `AddPhonon::accept` and `RemovePhonon::accept` write it into the diagram. Rejected moves leave the diagram untouched.
+- Same numbers: the ratio is built from the same products in the same order, and for a grid model a cached amplitude equals a fresh evaluation bit for bit. A 4-chain n = 20 run (τ = 240, 3.3 × 10⁵ steps per chain) gives byte-identical `checkpoint-rank0.bin`, `batches-rank0.bin` and `blocking-rank0.bin` before and after.
+- Checkpoints: `g` is not serialized (`#[serde(skip)]`), so the checkpoint format is unchanged; `run_leg` rebuilds the cache on resume (`weight::sync_vertex_cache`). Old checkpoints resume with the new binary.
+- Guard: the drift check (every 4096 cycles) now also compares every cached amplitude with a fresh one, to 10⁻⁸ relative. Not bitwise, because a continuum model with a k-dependent vertex sees momenta that differ by one rounding ((p − q) + q against p).
+- Rule for callers: `Diagram::insert_arc`, `remove_arc` and `update_arc_q` called directly leave `g` stale; call `weight::sync_vertex_cache` (or `sync_cache`) before the next ratio.
+- Not done: the flat CPU engine and the GPU kernel still evaluate four amplitudes per changed arc. Their parity tests against the slotmap engine pass unchanged, since the slotmap numbers did not change.
+- Benchmark: `cargo bench-compare` cannot compare two states of the sibling `../ironmc` checkout (both worktrees build against the live one). The speed-up is to be measured on the cluster against a kept copy of the old binary.
