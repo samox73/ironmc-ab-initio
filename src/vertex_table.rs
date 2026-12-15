@@ -15,7 +15,8 @@ use rand::{RngExt, SeedableRng};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
-use std::io::{BufReader, BufWriter, Read, Write};
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
@@ -298,8 +299,69 @@ fn default_phfreq_cutoff_ev() -> f64 {
     DEFAULT_PHFREQ_CUTOFF_EV
 }
 
+/// Implemented only for `Complex<f32>` and `Complex64`. [`read_payload`]
+/// relies on that: a `repr(C)` pair of floats has no padding and every bit
+/// pattern is a valid value.
 trait StoredComplex: Copy + Send + Sync {
     fn from_f64(value: Cf) -> Self;
+}
+
+// bincode writes `Complex<T>` as `re, im` in little-endian, which is the
+// in-memory layout only on a little-endian target.
+#[cfg(target_endian = "big")]
+compile_error!("the bulk vertex-table loader assumes a little-endian target");
+
+/// Bytes per parallel read task of [`read_payload`] (tiny under test so a
+/// small table still spans several chunks plus a remainder).
+const LOAD_CHUNK_BYTES: usize = if cfg!(test) { 48 } else { 8 << 20 };
+
+/// Read one bincode-encoded [`Tab`] at the reader's position: variant tag
+/// (u32), element count (u64), then the raw payload via [`read_payload`].
+fn read_tab(reader: &mut BufReader<&File>) -> Result<Tab> {
+    let (variant, len): (u32, u64) = bincode::deserialize_from(&mut *reader)?;
+    let file = *reader.get_ref();
+    let start = reader.stream_position()?;
+    let (tab, size) = match variant {
+        0 => (Tab::F32(read_payload(file, start, len)?), 8),
+        1 => (Tab::F64(read_payload(file, start, len)?), 16),
+        _ => return Err("invalid vertex-table cache; rebuild the table".into()),
+    };
+    reader.seek(SeekFrom::Start(start + len * size))?;
+    Ok(tab)
+}
+
+/// Read `len` elements stored at byte `start` of `file` straight into a
+/// `Vec`, in parallel chunks. bincode would decode them one element at a time
+/// on one thread (~0.6 GB/s; 130 s for the n=120 table). Each chunk is also
+/// first touched by the thread that reads it, so on a multi-socket node the
+/// pages spread over the NUMA nodes instead of all landing on the loader's.
+fn read_payload<T: StoredComplex>(file: &File, start: u64, len: u64) -> Result<Vec<T>> {
+    let size = size_of::<T>();
+    let fits = len
+        .checked_mul(size as u64)
+        .and_then(|bytes| start.checked_add(bytes))
+        .is_some_and(|end| end <= file.metadata().map_or(0, |meta| meta.len()));
+    if !fits {
+        return Err("truncated vertex-table cache; rebuild the table".into());
+    }
+    let len = len as usize;
+    let chunk_len = LOAD_CHUNK_BYTES / size;
+    let mut out: Vec<T> = Vec::with_capacity(len);
+    out.spare_capacity_mut()[..len].par_chunks_mut(chunk_len).enumerate().try_for_each(
+        |(i, chunk)| {
+            // SAFETY: the chunk is exclusively ours and is zeroed before the
+            // byte slice over it is formed; any bytes are a valid `T` (see
+            // `StoredComplex`).
+            let bytes = unsafe {
+                chunk.as_mut_ptr().write_bytes(0, chunk.len());
+                std::slice::from_raw_parts_mut(chunk.as_mut_ptr().cast::<u8>(), chunk.len() * size)
+            };
+            file.read_exact_at(bytes, start + (i * chunk_len * size) as u64)
+        },
+    )?;
+    // SAFETY: all `len` elements were initialized above.
+    unsafe { out.set_len(len) };
+    Ok(out)
 }
 
 impl StoredComplex for Complex<f32> {
@@ -842,13 +904,42 @@ impl VertexTable {
         Ok(())
     }
 
+    /// Read a table body exactly as bincode lays out the struct [`Self::save`]
+    /// wrote — the fields in declaration order — except that the two tab
+    /// payloads are bulk-read by [`read_tab`].
+    fn read_body(reader: &mut BufReader<&File>) -> Result<Self> {
+        let VertexTableHead { grid_n, nbnd, nmodes, pair_offsets, s } =
+            bincode::deserialize_from(&mut *reader)?;
+        let wtab = read_tab(reader)?;
+        let bra_band = bincode::deserialize_from(&mut *reader)?;
+        let vtab = read_tab(reader)?;
+        let (cbm_evec, electron_ev, phonon_ev, long_ev, phfreq_cutoff_ev) =
+            bincode::deserialize_from(&mut *reader)?;
+        Ok(Self {
+            grid_n,
+            nbnd,
+            nmodes,
+            pair_offsets,
+            s,
+            wtab,
+            bra_band,
+            vtab,
+            cbm_evec,
+            electron_ev,
+            phonon_ev,
+            long_ev,
+            phfreq_cutoff_ev,
+        })
+    }
+
     pub fn load(path: impl AsRef<Path>) -> Result<Self> {
-        let mut reader = BufReader::new(File::open(path)?);
+        let file = File::open(path)?;
+        let mut reader = BufReader::new(&file);
         let (expected, is_shard) = read_cache_header(&mut reader)?;
         if is_shard {
             return Err("this is a shard file — reassemble the table with `table-merge`".into());
         }
-        let table: Self = bincode::deserialize_from(&mut reader)?;
+        let table = Self::read_body(&mut reader)?;
         if table.wtab.precision() != expected || table.vtab.precision() != expected {
             return Err(
                 "vertex-table cache precision flag does not match its payload; rebuild the table"
@@ -906,13 +997,14 @@ impl VertexTable {
 
     /// Load a full shard (metadata + slab table).
     pub fn load_shard(path: impl AsRef<Path>) -> Result<(ShardMeta, Self)> {
-        let mut reader = BufReader::new(File::open(path)?);
+        let file = File::open(path)?;
+        let mut reader = BufReader::new(&file);
         let (expected, is_shard) = read_cache_header(&mut reader)?;
         if !is_shard {
             return Err("not a shard file (full vertex table?)".into());
         }
         let meta: ShardMeta = bincode::deserialize_from(&mut reader)?;
-        let table: Self = bincode::deserialize_from(&mut reader)?;
+        let table = Self::read_body(&mut reader)?;
         if table.wtab.precision() != expected || table.vtab.precision() != expected {
             return Err("shard precision flag does not match its payload; rebuild".into());
         }
@@ -1111,14 +1203,25 @@ mod tests {
                 nmodes: 1,
                 pair_offsets: vec![0, 1],
                 s: vec![2.0],
+                // 25 and 31 elements: several LOAD_CHUNK_BYTES chunks plus a
+                // remainder at either precision. The loader only reads the
+                // lengths from the file, so they need not fit the grid.
                 wtab: match precision {
-                    TablePrecision::F32 => Tab::F32(vec![Complex::new(1.0, -2.0)]),
-                    TablePrecision::F64 => Tab::F64(vec![Cf::new(1.0, -2.0)]),
+                    TablePrecision::F32 => {
+                        Tab::F32((0..25).map(|i| Complex::new(i as f32, -0.5)).collect())
+                    }
+                    TablePrecision::F64 => {
+                        Tab::F64((0..25).map(|i| Cf::new(i as f64, -0.5)).collect())
+                    }
                 },
                 bra_band: vec![0],
                 vtab: match precision {
-                    TablePrecision::F32 => Tab::F32(vec![Complex::new(3.0, 4.0)]),
-                    TablePrecision::F64 => Tab::F64(vec![Cf::new(3.0, 4.0)]),
+                    TablePrecision::F32 => {
+                        Tab::F32((0..31).map(|i| Complex::new(0.25, i as f32)).collect())
+                    }
+                    TablePrecision::F64 => {
+                        Tab::F64((0..31).map(|i| Cf::new(0.25, i as f64)).collect())
+                    }
                 },
                 cbm_evec: vec![Cf::new(1.0, 0.0)],
                 electron_ev: vec![0.25],

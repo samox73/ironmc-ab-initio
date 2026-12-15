@@ -40,6 +40,34 @@ gpu-cpu = ["gpu", "cubecl/cpu"]
 gpu-hip = ["gpu", "cubecl/hip"]
 gpu-cuda = ["gpu", "cubecl/cuda"]
 
+# `cargo bench-compare <name>` presets (working tree vs the fork point from main).
+# Run with IRONMC_DATA_ROOT set to this checkout: the tool runs each side from
+# its own worktree, which has no datasets. Those worktrees also need the
+# framework at ../ironmc: symlink ~/.cache/cargo-bench-compare/<repo-key>/ironmc
+# to the ironmc checkout once (same trick as slurm.nu's .worktrees/ironmc).
+#
+# Table load time. Unpinned: the loader is parallel, and the default pin to
+# one core would hide that. Another table: `cargo bench-compare load -- <path>`.
+[package.metadata.bench-compare.load]
+example = "table_load"
+overlay-target = true
+args = ["datasets/LiF/table-n40-r800-f32.rmcvtab"]
+metric-regex = 'load_secs:\s*([\d.]+)'
+metric-dir = "lower"
+no-pin = true
+reps = 5
+
+# Same on the largest local table (5.2 GiB; needs ~12 GiB of free memory so
+# the file stays in the page cache next to the loaded copy).
+[package.metadata.bench-compare.load-n50]
+example = "table_load"
+overlay-target = true
+args = ["datasets/LiF/table-n50-r800-f32.rmcvtab"]
+metric-regex = 'load_secs:\s*([\d.]+)'
+metric-dir = "lower"
+no-pin = true
+reps = 5
+
 [lints.clippy]
 needless_range_loop = "allow"
 type_complexity = "allow"

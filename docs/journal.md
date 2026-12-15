@@ -423,3 +423,12 @@ To find the diagrams behind the order's slow mode, the order is recorded split i
 - The non-LO branches are the slowest group (lag-1 autocorrelation of 2¹⁷ block means 0.48; short 0.24, medium 0.32, LO 0.28) and the sign is most anticorrelated with them (−0.37; order −0.23).
 - Lead–lag from the lag moments is symmetric to three digits, as it must be for a reversible chain: the data cannot say which group drives.
 
+
+## Parallel bulk loader for vertex tables (2026-12-15, branch `performance`)
+
+`VertexTable::load` and `load_shard` no longer decode the two tab payloads through bincode one element at a time on one thread. The other fields still go through bincode; the payloads are read with `read_exact_at` in 8 MiB chunks over rayon, straight into the `Vec`. The file format is unchanged.
+
+- Why: the old loader ran at about 0.6 GB/s (inferred from `wall_secs` of the devel legs against their 540 s budget), i.e. about 130 s of every 10-minute leg at n = 120 and 70 s at n = 100.
+- Memory placement: each chunk is first touched by the thread that reads it. A zen3_0512 node has 8 NUMA nodes of 64 GB on 2 sockets (`numactl -H`), transparent huge pages `always`. Under the default first-touch policy the old loader's single thread fills one NUMA node after the other, so the n = 120 table (77 GB) should sit on two of the eight (expected, not measured). Whether spreading it raises the step rate on large grids is not measured yet.
+- Checked: the round-trip test now spans several chunks plus a remainder at both precisions; on the real n = 20 table the new loader's result equals the bincode one (one-off comparison). Load time, old against new: `cargo bench-compare load` (presets in `Cargo.toml`, example `table_load`), not run yet.
+- Not done: `save` still writes element by element (a table is built once).
