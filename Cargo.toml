@@ -68,6 +68,17 @@ metric-dir = "lower"
 no-pin = true
 reps = 5
 
+# MC step rate of the CPU engine: one chain pinned to one core, n=40 table,
+# production tau=240 config, 1.1e6 steps. For all cores instead:
+# `cargo bench-compare mc --no-pin -- datasets/LiF/table-n40-r800-f32.rmcvtab 14`.
+[package.metadata.bench-compare.mc]
+example = "mc_bench"
+overlay-target = true
+args = ["datasets/LiF/table-n40-r800-f32.rmcvtab"]
+metric-regex = 'steps/sec:\s*([\d.]+)'
+metric-dir = "higher"
+reps = 5
+
 [lints.clippy]
 needless_range_loop = "allow"
 type_complexity = "allow"

@@ -306,6 +306,88 @@ trait StoredComplex: Copy + Send + Sync {
     fn from_f64(value: Cf) -> Self;
 }
 
+/// Σ_g w[g]·v[g] (no conjugation) of two f32 rows, accumulated in f64.
+///
+/// The summation order is fixed so that the AVX2 and the portable path give
+/// the same bits. Whole chunks of 4 elements (8 floats `x[0..8]` = re, im,
+/// re, im, …) go into 16 lanes: `p[i] += w[i]·v[i]`, `q[i] += w[i]·v[i^1]`,
+/// so the even `p` lanes hold re·re, the odd ones im·im, and `q` holds the
+/// cross terms. Then re = Σ_j (p[2j] − p[2j+1]), im = Σ_j (q[2j] + q[2j+1]),
+/// and the up to 3 leftover elements are added in order.
+fn dot_f32(w: &[Complex<f32>], v: &[Complex<f32>]) -> Cf {
+    assert_eq!(w.len(), v.len());
+    #[cfg(target_arch = "x86_64")]
+    let (p, q) = if is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 was just detected.
+        unsafe { dot_lanes_avx2(w, v) }
+    } else {
+        dot_lanes(w, v)
+    };
+    #[cfg(not(target_arch = "x86_64"))]
+    let (p, q) = dot_lanes(w, v);
+    let mut out = Cf::new(0.0, 0.0);
+    for j in 0..4 {
+        out.re += p[2 * j] - p[2 * j + 1];
+        out.im += q[2 * j] + q[2 * j + 1];
+    }
+    let rest = w.len() - w.len() % 4;
+    for (w, v) in w[rest..].iter().zip(&v[rest..]) {
+        let (a, b, c, d) = (w.re as f64, w.im as f64, v.re as f64, v.im as f64);
+        out.re += a * c - b * d;
+        out.im += a * d + b * c;
+    }
+    out
+}
+
+/// The lanes of [`dot_f32`], portable.
+fn dot_lanes(w: &[Complex<f32>], v: &[Complex<f32>]) -> ([f64; 8], [f64; 8]) {
+    let (mut p, mut q) = ([0.0; 8], [0.0; 8]);
+    for (w, v) in w.as_chunks::<4>().0.iter().zip(v.as_chunks::<4>().0) {
+        for j in 0..4 {
+            let (a, b, c, d) = (w[j].re as f64, w[j].im as f64, v[j].re as f64, v[j].im as f64);
+            p[2 * j] += a * c;
+            p[2 * j + 1] += b * d;
+            q[2 * j] += a * d;
+            q[2 * j + 1] += b * c;
+        }
+    }
+    (p, q)
+}
+
+/// The lanes of [`dot_f32`] with AVX2: 4 elements per iteration, widened to
+/// f64 before the multiply. No FMA, so the bits match [`dot_lanes`].
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+fn dot_lanes_avx2(w: &[Complex<f32>], v: &[Complex<f32>]) -> ([f64; 8], [f64; 8]) {
+    use std::arch::x86_64::*;
+    let widen = |x: __m256| {
+        (_mm256_cvtps_pd(_mm256_castps256_ps128(x)), _mm256_cvtps_pd(_mm256_extractf128_ps(x, 1)))
+    };
+    let mut acc = [_mm256_setzero_pd(); 4];
+    for (w, v) in w.as_chunks::<4>().0.iter().zip(v.as_chunks::<4>().0) {
+        // SAFETY: each chunk is 4 `repr(C)` (re, im) f32 pairs = 8 floats.
+        let (w, v) =
+            unsafe { (_mm256_loadu_ps(w.as_ptr().cast()), _mm256_loadu_ps(v.as_ptr().cast())) };
+        let (w_lo, w_hi) = widen(w);
+        let (v_lo, v_hi) = widen(v);
+        // 0xB1 swaps re and im within each pair: x[i] → x[i^1].
+        let (s_lo, s_hi) = widen(_mm256_permute_ps(v, 0xB1));
+        acc[0] = _mm256_add_pd(acc[0], _mm256_mul_pd(w_lo, v_lo));
+        acc[1] = _mm256_add_pd(acc[1], _mm256_mul_pd(w_hi, v_hi));
+        acc[2] = _mm256_add_pd(acc[2], _mm256_mul_pd(w_lo, s_lo));
+        acc[3] = _mm256_add_pd(acc[3], _mm256_mul_pd(w_hi, s_hi));
+    }
+    let (mut p, mut q) = ([0.0; 8], [0.0; 8]);
+    // SAFETY: each store writes 4 doubles into one half of an 8-element array.
+    unsafe {
+        _mm256_storeu_pd(p.as_mut_ptr(), acc[0]);
+        _mm256_storeu_pd(p.as_mut_ptr().add(4), acc[1]);
+        _mm256_storeu_pd(q.as_mut_ptr(), acc[2]);
+        _mm256_storeu_pd(q.as_mut_ptr().add(4), acc[3]);
+    }
+    (p, q)
+}
+
 // bincode writes `Complex<T>` as `re, im` in little-endian, which is the
 // in-memory layout only on a little-endian target.
 #[cfg(target_endian = "big")]
@@ -843,7 +925,18 @@ impl VertexTable {
         let v_start = (q * self.nmodes + nu) * ncomp;
         let bra = self.cbm(kp);
         let mut out = Cf::new(0.0, 0.0);
-        if *rank_cap == usize::MAX {
+        if let (true, Tab::F32(wtab), Tab::F32(vtab)) =
+            (*rank_cap == usize::MAX, &self.wtab, &self.vtab)
+        {
+            // Production path. The components of bra band n are contiguous
+            // (`precontract`), so its factor leaves the sum:
+            // g = Ry Σ_n c_n*(k+q) Σ_{γ∈n} W[k][γ] V[q,ν][γ].
+            let (w, v) = (&wtab[u_start..u_start + ncomp], &vtab[v_start..v_start + ncomp]);
+            for n in 0..self.nbnd {
+                let band = self.pair_offsets[n * self.nbnd]..self.pair_offsets[(n + 1) * self.nbnd];
+                out += bra[n].conj() * dot_f32(&w[band.clone()], &v[band]);
+            }
+        } else if *rank_cap == usize::MAX {
             for g in 0..ncomp {
                 out += bra[self.bra_band[g] as usize].conj()
                     * self.wtab.get(u_start + g)
@@ -1192,6 +1285,60 @@ mod tests {
         assert_eq!(table.index_of(Vector3::new(0.25, -0.25, 1.0)), Some(28));
         assert_eq!(table.point(28), Vector3::new(0.25, 0.75, 0.0));
         assert_eq!(table.index_of(Vector3::new(0.2, 0.0, 0.0)), None);
+    }
+
+    #[test]
+    fn f32_dot_paths_agree() {
+        // 203 elements: 50 whole chunks plus a remainder of 3.
+        let row = |seed: f32| -> Vec<Complex<f32>> {
+            (0..203)
+                .map(|i| Complex::new((i as f32 * seed).sin(), (i as f32 * seed).cos() * 0.5))
+                .collect()
+        };
+        let (w, v) = (row(0.37), row(1.13));
+        let naive: Cf = w
+            .iter()
+            .zip(&v)
+            .map(|(w, v)| Cf::new(w.re as f64, w.im as f64) * Cf::new(v.re as f64, v.im as f64))
+            .sum();
+        assert!((dot_f32(&w, &v) - naive).norm() < 1.0e-12);
+        #[cfg(target_arch = "x86_64")]
+        if is_x86_feature_detected!("avx2") {
+            // SAFETY: AVX2 was just detected.
+            assert_eq!(unsafe { dot_lanes_avx2(&w, &v) }, dot_lanes(&w, &v));
+        }
+    }
+
+    #[test]
+    fn hoisted_f32_vertex_matches_the_elementwise_loop() {
+        // Uneven pair ranks, so the band ranges (0..8 and 8..14) have remainders.
+        // A finite rank cap that cuts nothing takes the elementwise loop.
+        let (grid_n, nbnd, nmodes, ncomp) = (2_usize, 2_usize, 3_usize, 14_usize);
+        let nk = grid_n.pow(3);
+        let c32 = |i: usize| Complex::new((i as f32 * 0.37).sin(), (i as f32 * 1.13).cos());
+        let table = VertexTable {
+            grid_n,
+            nbnd,
+            nmodes,
+            pair_offsets: vec![0, 3, 8, 9, 14],
+            s: vec![1.0; ncomp],
+            wtab: Tab::F32((0..nk * ncomp).map(c32).collect()),
+            bra_band: (0..ncomp).map(|g| (g >= 8) as u8).collect(),
+            vtab: Tab::F32((0..nk * nmodes * ncomp).map(|i| c32(i + 5)).collect()),
+            cbm_evec: (0..nk * nbnd).map(|i| Cf::new((i as f64).cos(), (i as f64).sin())).collect(),
+            electron_ev: vec![0.0; nk],
+            phonon_ev: vec![1.0; nk * nmodes],
+            long_ev: vec![Cf::new(0.0, 0.0); nk * nmodes],
+            phfreq_cutoff_ev: DEFAULT_PHFREQ_CUTOFF_EV,
+        };
+        for k in 0..nk {
+            for q in 0..nk {
+                for nu in 0..nmodes {
+                    let elementwise = table.short_indices_capped(k, q, nu, &1000);
+                    assert!((table.short_indices(k, q, nu) - elementwise).norm() < 1.0e-12);
+                }
+            }
+        }
     }
 
     #[test]
