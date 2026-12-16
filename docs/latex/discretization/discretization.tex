@@ -40,6 +40,12 @@ LiF benchmarks are $E_{0}(20^{3})=-0.248$~eV and $-0.408$~eV extrapolated.
 \]
 ($c$ a constant of the order of the zone size). The discrete Hamiltonian therefore lacks a fraction $\propto1/n$ of the polar coupling, binds less, and $E_{0}(n)$ approaches $E_{\infty}$ from above linearly in $1/n$.
 
+\paragraph{The coefficient $C$ is known analytically.} For $\qv\to0$ the electron does not recoil, so each such phonon mode is a displaced harmonic oscillator coupled to the total charge of the polaron, which is $1$ whatever its internal structure. Its energy shift $-|g_{\qv}|^{2}/\omega_{\mathrm{LO}}$ is exact to all orders, and with the polar coupling $|g_{\qv}|^{2}=\frac{2\pi e^{2}\omega_{\mathrm{LO}}}{\Omega N q^{2}}\bigl(\frac{1}{\varepsilon_{\infty}}-\frac{1}{\varepsilon_{0}}\bigr)$ ($\Omega$ cell volume, $N=n^{3}$) the phonon frequency cancels. The energy the grid misses is therefore this shift, integrated over the omitted cell and corrected for the quadrature error of the neighbouring points:
+\[
+  E_{0}(n)-E_{\infty}\;=\;\frac{2\pi e^{2}}{\Omega}\Bigl(\frac{1}{\varepsilon_{\infty}}-\frac{1}{\varepsilon_{0}}\Bigr)\Bigl[\frac{\Omega}{(2\pi)^{3}}\int_{\mathrm{BZ}}\frac{d^{3}q}{q^{2}}-\frac{1}{N}\sum_{\qv\neq0}\frac{1}{q^{2}}\Bigr]+O(n^{-2})\;=\;\frac{C}{n},\qquad C=\frac{2\pi e^{2}}{\Omega}\Bigl(\frac{1}{\varepsilon_{\infty}}-\frac{1}{\varepsilon_{0}}\Bigr)S .
+\]
+The bracket equals $S/n$ with a pure lattice constant $S$ (the periodised $1/q^{2}$ is meant; the sum is evaluated with Ewald damping). It is the same number as the Madelung energy of a point charge in an $n\times n\times n$ supercell with a neutralising background, i.e.\ the Makov--Payne finite-size term of charged-defect calculations. For LiF: $S=5.3718$~bohr$^{2}$ (fcc, $a=7.674$~bohr, $\Omega=113.0$~bohr$^{3}$), $\varepsilon_{\infty}=2.0437$, $\varepsilon_{0}=10.81$ (Lyddane--Sachs--Teller from $\omega_{\mathrm{TO}}=33.57$, $\omega_{\mathrm{LO}}=77.22$~meV), hence $C=3.226$~eV. Measured slopes between neighbouring rungs of the $\tau=240$ ladder are $3.18$--$3.21$~eV, and $E_{0}(n)-C/n$ is flat to about $1$~meV for $n\ge40$ (computed 2026-10-29).
+
 \paragraph{What adds information to the fit.} Runs at the same $n$ with other seeds estimate the same number $E_{0}(n)$: they shrink its error bar exactly as more chains or steps do, and add no point on the $1/n$ axis. The fit model is constrained by the number of distinct grids and their spread in $1/n$; intermediate grids ($n=32,50,\dots$) add degrees of freedom, seeds do not.
 
 \paragraph{Several limits at once.} A measured value depends on the grid $n$, the number of retained components $R$ and the projection time $\tau$. When each deviation is small, it is expanded to first order around the target $(n\to\infty,\ R=R_{\max},\ \tau\to\infty)$:
@@ -72,6 +78,26 @@ measurement decides. Second, convergence with the global budget is \emph{non-mon
 against the uncompressed vertex is. For the current LiF dataset the certified production
 budget is $800$ of $1600$ components with $\Delta_{\mathrm{rank}}=1.0\pm0.8$~meV; the
 FEP-DMC-sized budget ($\approx300$) measured a genuine $4.6\pm0.8$~meV and was rejected.
+
+\paragraph{What ``uncompressed'' means (measured 2026-12-09).}
+Per Wannier band pair the short-range tensor is a $617\times4350$ matrix (electron lattice vectors $\times$ phonon lattice vectors and modes). Its exact rank is $512=8^{3}$, the number of coarse-grid $\kv$ points, so the full tensor has $16\times512=8192$ components. The reference used so far keeps at most $100$ per pair ($1600$ in total) and is therefore itself a truncation: it discards $5.9\,\%$ of the Frobenius norm. Against the true rank-$8192$ tensor, on the $8^{3}$ grid (\texttt{examples/rank\_error.rs}):
+\begin{center}
+\begin{tabular}{rrr}
+budget & relative Frobenius error & $E^{(2)}(\Gamma)$ error [meV] \\\hline
+150 & 0.229 & $-9.5$ \\
+200 & 0.185 & $+7.9$ \\
+300 & 0.146 & $+14.7$ \\
+400 & 0.125 & $+13.6$ \\
+600 & 0.095 & $+8.1$ \\
+800 & 0.080 & $+1.6$ \\
+1200 & 0.066 & $-0.4$ \\
+1600 (global) & 0.058 & $-1.1$ \\
+1600 ($100$ per pair) & 0.059 & $-0.9$ \\
+3200 & 0.037 & $-1.6$ \\
+8192 & 0 & 0 \\
+\end{tabular}
+\end{center}
+The Frobenius error falls monotonically and slowly; the energy error changes sign and is within $2$~meV from budget $800$ on. The matrix error is thus no measure of the energy error: the truncation minimises an unweighted norm over all elements, while the energy weights the elements by energy denominators, so the cross term between kept and discarded part, $2\,\mathrm{Re}\,(g_{R}^{*}\,\delta g)$, does not cancel and can have either sign. Consequence for the quoted systematic: $\Delta_{\mathrm{rank}}$ above compares $800$ with the $100$-per-pair reference, which itself sits about $1$~meV (second order) from the full tensor; an in-sampler comparison against rank $8192$ is open (\texttt{plans/open/vertex-compression.md}).
 
 \paragraph{Dataset provenance.}
 The DFPT/Wannier inputs use $8\times8\times8$ coarse $k$- and $q$-grids, matching FEP-DMC's

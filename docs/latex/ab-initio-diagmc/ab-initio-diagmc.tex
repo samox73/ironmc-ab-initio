@@ -307,6 +307,46 @@ The goals of Section~\ref{sec:goals} are checked in stages of increasing physica
   \item \textbf{Material comparison.} The grid-ladder formation energy against FEP-DMC (Luo, Park, Bernardi, 2025): their $E_{0}(20^{3})=-0.2479$~eV (from their example output, a single run at their effective $\tau\approx232$~eV$^{-1}$) and $-0.408$~eV in the $1/n\to0$ limit (linear fit through their three largest grids). At matched $\tau=240$~eV$^{-1}$ we measure $E_{0}(20^{3})=-0.2506\pm0.0003$~eV, $2.7$~meV deeper; the extrapolated $E_{\infty}=-0.4063\pm0.0006\,(\text{stat})\pm0.0008\,(\text{fit model})$~eV is $1.7$~meV shallower (the \texttt{discretization} note). The two ladders therefore differ in slope by a few meV over $n=20\to\infty$, plausibly from dataset provenance (pseudopotentials, cutoffs, their rank budget); agreement is at the $1\%$ level, and a meV-level claim is not supported. Neither number includes the remote-band (Allen--Heine--Cardona) correction, which FEP-DMC adds separately to reach $-0.538$~eV.
 \end{enumerate}
 
+\section{What is proven about convergence, and what is not}
+\label{sec:convergence}
+
+``DiagMC converges to the exact result'' bundles several separate statements with different status. Notation in this section: $N$ is the diagram order (number of phonon arcs; $n$ stays reserved for the grid size), $N_{q}$ the number of grid momenta, $N_{\nu}$ the number of phonon branches, $\tau$ the total imaginary time, $\mu$ the chemical-potential shift, $\varepsilon_{\min}$ the minimum of the electron band, and $W(x)$ the weight of a diagram $x$ (topology, vertex times, arc momenta and branches).
+
+\paragraph{(i) The diagram series converges absolutely at fixed $\tau$ (proven, elementary).}
+Write $G(\kv,\tau)=\sum_{N\ge0}G^{(N)}(\kv,\tau)$. The order-$N$ term is a sum over the $(2N-1)!!$ ways to pair $2N$ time-ordered vertices into arcs, integrated over the ordered vertex times (volume $\tau^{2N}/(2N)!$), and summed over arc momenta with measure $1/N_{q}$ per arc. Three bounds: every zero-temperature phonon propagator satisfies $e^{-\omega\Delta\tau}\le1$; the electron segments together contribute at most $e^{-(\varepsilon_{\min}-\mu)\tau}$; and each arc's pair of vertices, summed over its momentum and branch, contributes at most $M\equiv N_{\nu}\max_{\kv,\qv,\nu}|g_{\nu}(\kv,\qv)|^{2}$. With $(2N)!=(2N-1)!!\,2^{N}N!$,
+\begin{equation}
+  \begin{aligned}
+  \bigl|G^{(N)}(\kv,\tau)\bigr| &\;\le\; e^{-(\varepsilon_{\min}-\mu)\tau}\,M^{N}\,(2N-1)!!\,\frac{\tau^{2N}}{(2N)!}
+  \;=\; e^{-(\varepsilon_{\min}-\mu)\tau}\,\frac{1}{N!}\left(\frac{M\tau^{2}}{2}\right)^{\!N},
+  \\
+  \sum_{N\ge0}\bigl|G^{(N)}(\kv,\tau)\bigr| &\;\le\; e^{-(\varepsilon_{\min}-\mu)\tau}\,e^{M\tau^{2}/2}.
+  \end{aligned}
+  \label{eq:series-bound}
+\end{equation}
+The factorial number of diagrams is beaten by the time-ordering volume. Hence, for one electron in a single band on a finite grid, the series converges absolutely for every $\tau$ and every coupling strength; $G$ is an entire function of the coupling and no resummation is needed. Assumptions: single band (N1), zero temperature, and a finite grid with the $\qv=0$ polar term excluded, so that $M$ is finite. $M$ grows with the grid (the largest $|g|$ scales as $1/q_{\min}\propto n$), so the bound is not uniform in $n$; it is a statement about each discretized Hamiltonian separately. The bound is very loose ($e^{M\tau^{2}/2}$ against a true $G$ that decays); it shows convergence, not how many orders matter. For the continuum Fr\"ohlich model all terms are positive and the series is the term-by-term expansion of Feynman's path-integral exponential, which converges by monotone convergence.
+
+\paragraph{(ii) The limits taken afterwards are extrapolations (controlled, not theorems with constants).}
+The energy is $E_{0}=\mu-\lim_{\tau\to\infty}\tau^{-1}\ln G(\tau)$. At finite $\tau$, $G(\tau)=Z\,e^{-(E_{0}-\mu)\tau}\bigl[1+O(e^{-\omega_{\mathrm{LO}}\tau})\bigr]$, provided the quasiparticle weight $Z>0$ and the continuum starts $\omega_{\mathrm{LO}}$ above $E_{0}$. The mean order grows linearly in $\tau$, so the limit cannot be taken, only approached. The grid limit $1/n\to0$ is likewise a fit. Both errors are controlled by a model of the approach (exponential in $\tau$, power series in $1/n$), checked by doubling scans and ladders, not by a bound with explicit constants.
+
+\paragraph{(iii) The Markov chain converges to its target (provable by standard theory, not written out).}
+The chain samples $\pi(x)\propto|W(x)|$. Chain averages converge to $\pi$-averages (law of large numbers) if $\pi$ is invariant (detailed balance of every update), the chain is irreducible (any diagram reaches order $0$ by removing arcs, and any diagram is built from order $0$ by inserting them; this needs insert proposals with full support wherever $W\ne0$), and aperiodic (rejections). On a continuous state space one also needs Harris recurrence, which a $\pi$-irreducible Metropolis--Hastings kernel has (Tierney, Ann.\ Statist.\ \textbf{22}, 1701 (1994); for mixtures of dimension-changing updates see Roberts and Rosenthal, Ann.\ Appl.\ Probab.\ \textbf{16}, 2123 (2006)). This is routine but tedious, so DiagMC papers argue it in a sentence instead of proving it.
+
+\paragraph{Delayed acceptance leaves the target unchanged.}
+In the CPU production engine the add and remove updates are decided in two stages (implemented 2026-12-16). Let $r$ be the Metropolis--Hastings ratio of a proposed move $x\to y$, that is $|W(y)|/|W(x)|$ times the ratio of the proposal densities. Let $\tilde r$ be the same ratio for a surrogate weight $\tilde W(x)>0$: the propagators of $W$, but every arc contributes $s_{\nu}(\qv)=|g_{\nu}(\Gamma,\qv)|^{2}+\epsilon$ instead of its two vertex amplitudes ($\epsilon$ is $10^{-3}$ of the mean of $|g_{\nu}(\Gamma,\qv)|^{2}$ over the grid and the branches, so that $s>0$ everywhere). The move is accepted with probability
+\[
+  A(x\to y)=\min(1,\tilde r)\,\min\!\Bigl(1,\frac{r}{\tilde r}\Bigr).
+\]
+The reverse move has the ratios $1/r$ and $1/\tilde r$, and $\min(1,a)/\min(1,1/a)=a$ for every $a>0$, hence $A(x\to y)/A(y\to x)=\tilde r\cdot r/\tilde r=r$. This is detailed balance with respect to $|W|$, for any positive surrogate (Christen and Fox, J.\ Comput.\ Graph.\ Stat.\ \textbf{14}, 795 (2005)); the surrogate is not an approximation of the result. What a poor surrogate costs is acceptance, since $A\le\min(1,r)$. What it saves: $s$ does not depend on the electron momentum, so the arcs covered by the new arc drop out of $\tilde r$, and the first stage needs no vertex evaluation at all. Measured with one chain at $\tau=240$ on the $40^{3}$ grid: $2.88\to0.17$ vertex evaluations per step, while the acceptance of add and remove falls from $14.0\,\%$ to $11.5\,\%$. On the $20^{3}$ grid ($12$ chains, two seeds) the energy agrees within the error bar, $-0.2510(8)$~eV without and $-0.2516(8)$~eV with the first stage. The flat and GPU engines do not have it.
+
+\paragraph{(iv) The error bar is not proven.}
+A central limit theorem for chain averages needs more than (iii): for example geometric ergodicity (the distance to $\pi$ decays exponentially in the number of steps) plus a finite $(2+\delta)$-th moment of the estimator. Neither has been shown for a DiagMC update set as far as we know, and there are no explicit mixing-time bounds. This is the state of almost all practical MCMC, not a DiagMC peculiarity. It is replaced by diagnostics (blocking, $\hat R$, independent chains; the \texttt{error-analysis} note), which detect slow mixing but cannot prove that no region of diagram space was missed.
+
+\paragraph{(v) Sign.}
+With a complex vertex the estimate is $\langle O\,s\rangle/\langle s\rangle$, where the average sign $\langle s\rangle$ is the ratio of the signed sum of weights to the sum of their absolute values. Eq.~\eqref{eq:series-bound} bounds the sum of absolute values, so numerator and denominator both converge and the estimator stays consistent. The cost is statistical: the relative error scales as $1/\langle s\rangle$, and nothing prevents $\langle s\rangle$ from decaying exponentially in $\tau$. For the LiF electron polaron $\langle s\rangle\approx0.99$, so this is not an issue here; for the hole polaron (D2) it is open.
+
+\paragraph{Where the ``not proven'' folklore comes from.}
+It is about many-electron DiagMC. There the sampled series is the connected-diagram expansion in the interaction, which has a finite or zero radius of convergence; the physical coupling may lie outside it, and resummation needs unproven assumptions about the analytic structure. Self-consistent (``bold'') series can even converge to an unphysical answer (Kozik, Ferrero, Georges, PRL \textbf{114}, 156402 (2015)). None of this applies to the bare expansion for a single polaron: no fermion loops, and no self-consistency (Section~\ref{sec:overview}).
+
 \section{Practical pitfalls and fixes}
 \label{sec:pitfalls}
 

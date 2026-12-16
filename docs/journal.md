@@ -423,3 +423,101 @@ To find the diagrams behind the order's slow mode, the order is recorded split i
 - The non-LO branches are the slowest group (lag-1 autocorrelation of 2¹⁷ block means 0.48; short 0.24, medium 0.32, LO 0.28) and the sign is most anticorrelated with them (−0.37; order −0.23).
 - Lead–lag from the lag moments is symmetric to three digits, as it must be for a reversible chain: the data cannot say which group drives.
 
+
+## Parallel bulk loader for vertex tables (2026-12-15, branch `performance`)
+
+`VertexTable::load` and `load_shard` no longer decode the two tab payloads through bincode one element at a time on one thread. The other fields still go through bincode; the payloads are read with `read_exact_at` in 8 MiB chunks over rayon, straight into the `Vec`. The file format is unchanged.
+
+- Why: the old loader ran at about 0.6 GB/s (inferred from `wall_secs` of the devel legs against their 540 s budget), i.e. about 130 s of every 10-minute leg at n = 120 and 70 s at n = 100.
+- Memory placement: each chunk is first touched by the thread that reads it. A zen3_0512 node has 8 NUMA nodes of 64 GB on 2 sockets (`numactl -H`), transparent huge pages `always`. Under the default first-touch policy the old loader's single thread fills one NUMA node after the other, so the n = 120 table (77 GB) sits on two of the eight.
+- Measured (2026-12-15, one zen3_0512_devel node, one run each, n = 120, τ = 240, 128 chains, about 200 s per run, same binary): with the new loader's placement (5.7–13 GB per NUMA node) 2.49 × 10⁶ steps/s; with the old placement reproduced by `numactl --preferred=0` (61 GB on node 0, 13 GB on node 1) 1.28 × 10⁶ steps/s. Rates count the warmup steps. The factor 1.9 was the memory channels of one NUMA node serving all 128 cores, not the grid size as such.
+- Measured load time on the same node type: 15 s for the n = 120 table (72.45 GiB, 4.9 GiB/s, with a second loader running beside it), against about 130 s inferred for the old loader. Laptop, `cargo bench-compare load`: n = 40 from 6.17 s to 0.36 s.
+- Checked: the round-trip test now spans several chunks plus a remainder at both precisions; on the real n = 20 table the new loader's result equals the bincode one (one-off comparison). Load-time presets for `cargo bench-compare`: `load` and `load-n50` in `Cargo.toml` (example `table_load`).
+- Not done: `save` still writes element by element (a table is built once).
+
+## AVX2 dot product for the f32 vertex (2026-12-15, branch `performance`)
+
+`VertexTable::short_indices_capped` has a new path for the production case (f32 table, no rank cap). The capped path and f64 tables keep the elementwise loop.
+
+- Band hoist: the components of one bra band are contiguous (`precontract`), so the eigenvector factor leaves the sum: g_short(k,q,ν) = Ry Σ_n c_n*(k+q) Σ_{γ∈n} W[k][γ] V[q,ν][γ], with c_n the CBM eigenvector component of band n, γ the SVD component, W and V the `wtab` and `vtab` rows. Four plain complex dots instead of 800 three-factor products.
+- `dot_f32`: explicit AVX2 intrinsics, 4 elements per iteration, f32 widened to f64 before the multiply, no FMA. Chosen at run time (`is_x86_feature_detected!`), so the build flags stay as they are. The compiler does not vectorise this loop on the interleaved (re, im) layout by itself, with or without `-C target-cpu=x86-64-v3` (checked on the assembly). A portable twin `dot_lanes` uses the same summation order and gives the same bits (tested).
+- Instructions in the inner loop: about 35 per component before, 19 per 4 components now (disassembly of the release binary).
+- Numbers change at rounding level: on the n = 20 production table the new and the elementwise path differ by 2.5 × 10⁻¹⁵ relative to the largest |g| (200 000 sampled vertices). Trajectories are therefore no longer bit-identical to runs of older binaries, and a calculation resumed across this change continues a statistically equivalent but different trajectory.
+- Benchmark: `cargo bench-compare mc` (example `mc_bench`: one chain, n = 40 table, τ = 240 config, reaches mean order 95).
+- Measured (2026-12-15). Laptop, `cargo bench-compare mc`, one pinned core, 5 runs, governor `powersave`: 29 656 → 91 828 steps/s, +210% ± 66%. One zen3_0512_devel node (job 9071850), one run each, n = 120, τ = 240, 128 chains, about 200 s: 2.49 × 10⁶ → 3.37 × 10⁶ steps/s including warmup, a factor 1.36. The factor on 128 cores is much smaller than on one core: with all cores busy the step rate is set by fetching table rows from memory, not by the arithmetic.
+
+## Cached vertex amplitudes in the slotmap engine (2026-12-15, branch `performance`; code in `../ironmc`, crate `rmc-diagmc`)
+
+Each diagram vertex now stores its amplitude g(k, q, ν) (`Vertex::g`), with k the electron momentum under the arc: the outgoing momentum for the emitting endpoint, the incoming one for the absorbing endpoint. An arc's factor is g_left · conj(g_right).
+
+- Why: `changed_arc_factors` evaluated four amplitudes per changed arc (old and new factor, two endpoints each). The old ones are known, and an endpoint outside the changed τ range keeps its amplitude. Now only the endpoints inside the range are evaluated: one per vertex in the range, plus two for an inserted arc and none for a removed one.
+- How: `insert_arc_ratio` and `remove_arc_ratio` take a scratch buffer `new_g` and fill it with the new amplitudes; `AddPhonon::accept` and `RemovePhonon::accept` write it into the diagram. Rejected moves leave the diagram untouched.
+- Same numbers: the ratio is built from the same products in the same order, and for a grid model a cached amplitude equals a fresh evaluation bit for bit. A 4-chain n = 20 run (τ = 240, 3.3 × 10⁵ steps per chain) gives byte-identical `checkpoint-rank0.bin`, `batches-rank0.bin` and `blocking-rank0.bin` before and after.
+- Checkpoints: `g` is not serialized (`#[serde(skip)]`), so the checkpoint format is unchanged; `run_leg` rebuilds the cache on resume (`weight::sync_vertex_cache`). Old checkpoints resume with the new binary.
+- Guard: the drift check (every 4096 cycles) now also compares every cached amplitude with a fresh one, to 10⁻⁸ relative. Not bitwise, because a continuum model with a k-dependent vertex sees momenta that differ by one rounding ((p − q) + q against p).
+- Rule for callers: `Diagram::insert_arc`, `remove_arc` and `update_arc_q` called directly leave `g` stale; call `weight::sync_vertex_cache` (or `sync_cache`) before the next ratio.
+- Not done: the flat CPU engine and the GPU kernel still evaluate four amplitudes per changed arc. Their parity tests against the slotmap engine pass unchanged, since the slotmap numbers did not change.
+- Benchmark: `cargo bench-compare` cannot compare two states of the sibling `../ironmc` checkout (both worktrees build against the live one). It was measured on the cluster against a kept copy of the old binary.
+- Measured (2026-12-16, one zen3_0512 node, batch job, one run each, n = 120, τ = 240, 128 chains, about 200 s): 4.79 × 10⁶ → 5.92 × 10⁶ steps/s including warmup, a factor 1.24. Fröhlich check on the laptop (`dmc_bench`, cheap vertex, 5 runs): −0.1% ± 0.6%, no change.
+- Launch mode matters: the same binary (430b0ac) gave 3.37 × 10⁶ steps/s under `srun --cpus-per-task=128` on 2026-12-15 and 4.79 × 10⁶ in the batch step of `sbatch --cpus-per-task=128`. Cause: Slurm counts hardware threads, so an `srun` step with 128 CPUs is confined to 64 cores with both threads each (`taskset -cp`: 8 cores per NUMA node), while the batch step may use all 256. Only rates from the same launch mode are comparable; the loader and AVX2 numbers above are all `srun` numbers.
+
+## CPU ranks request all 256 hardware threads (2026-12-16, branch `performance`)
+
+`nu/ironmc/slurm.nu`: on a CPU partition a task now requests `--cpus-per-task = 2 × cpus` (256 by default) and runs `RAYON_NUM_THREADS = cpus` (128). GPU partitions are unchanged.
+
+- Why: multi-rank CPU jobs start each rank with `srun --cpus-per-task=128`, which is 64 cores. The n = 100 and n = 120 calculations (`ranks: 5`) ran every rank on half a node. Single-rank jobs run in the batch step and were not confined.
+- Measured (one zen3_0512_devel node, one job, binary with the vertex-amplitude cache, n = 120, τ = 240, about 130 s per run, rates include warmup): `srun --cpus-per-task=128`, 128 chains: 5.09 × 10⁶ steps/s; `srun --cpus-per-task=256`, 128 chains: 6.09 × 10⁶ (factor 1.20); `srun --cpus-per-task=256`, 256 chains: 4.62 × 10⁶. So one chain per core, and no gain from the second hardware thread.
+- `--cpu-bind=none` does not help: the step stays on the same 128 CPUs. Two runs on identical CPUs differed by 5% (4.91 against 4.64 × 10⁶), which is the scatter of these one-run numbers.
+- Not identical to the measured run: there rayon had 256 threads for 128 chains; production sets 128 threads on 256 CPUs. Both keep 128 threads busy.
+- Checked by `dry_run` of `submit-text`: CPU jobs get `--cpus-per-task=256` and `RAYON_NUM_THREADS="128"` (single- and multi-rank), a 2-rank A100 job is as before.
+
+## Delayed acceptance for add and remove (2026-12-16, branch `performance`; code in `../ironmc`, crate `rmc-diagmc`, and `src/model_abinitio.rs`)
+
+Why: after the vertex-amplitude cache the step is limited by memory, not arithmetic.
+
+- Profile (`perf`, one zen3_0512_devel node, n = 120, τ = 240, 128 chains): 76% of the time is the vertex evaluation (63% `dot_lanes_avx2`), at 0.53 instructions per cycle. `propose_phonon` 7%, energy lookups via `index_of` about 9%, all of `rmc-diagmc` below 3%.
+- Chain scaling on the same node (rates include warmup): 32 chains 5.47 × 10⁶ steps/s, 64 chains 7.16 × 10⁶, 128 chains 6.02 × 10⁶. Per chain 32 chains are 3.6 times faster than 128, so the node's memory bandwidth is the limit, and 64 chains gave more steps per second than 128.
+- `examples/acceptance.rs` (one chain, τ = 240): 92% (n = 20) and 94% (n = 40) of all vertex evaluations belong to moves that are then rejected.
+
+What:
+
+- `Model::arc_weight_estimate(q, ν) -> Option<f64>` (default `None`): a positive estimate of |g(k, q, ν)|² that does not depend on the electron momentum k.
+- With an estimate, `AddPhonon` and `RemovePhonon` first accept with min(1, r̃), where r̃ is the acceptance ratio with every arc's vertex pair replaced by the estimate (`weight::insert_arc_propagators`, `remove_arc_propagators`; no `vertex` call). Survivors are accepted with min(1, r / r̃), r being the true ratio. Detailed balance holds for any positive estimate.
+- `AbInitioModel`: estimate |g(Γ, q, ν)|² plus a floor of 10⁻³ of its mean, tabulated at construction (N_q × 6 values, built in parallel; one vertex evaluation per entry).
+- Models without an estimate (Fröhlich) take the old path with the same floating-point operations. The flat and GPU engines are unchanged.
+- Trajectories of the CPU production engine change: one more random number per add or remove attempt. An old checkpoint resumes, but the continued run is not bit-identical to one with the old code.
+
+Checked locally:
+
+- `delayed_acceptance_stages_are_inverse` (unit test, Fröhlich with a wrong estimate): add × remove of the same arc gives 1 to 10⁻⁹; it fails when the sign of the momentum shift in `remove_arc_propagators` is flipped.
+- `delayed_acceptance_keeps_the_exact_energy` (ignored statistical test, Holstein with a wrong q-dependent estimate): E₀ within 3σ of the exact −0.36; it fails when the second stage omits the division by r̃.
+- n = 20, τ = 240, 12 chains, binaries with and without the estimate. Seed 8, 4 × 10⁶ steps per chain: E₀ = −0.25059 ± 0.00146 without, −0.25088 ± 0.00140 with; sign 0.9396 ± 0.0036 against 0.9500 ± 0.0032 (2.2σ). Seed 9, 10⁷ steps: E₀ = −0.25120 ± 0.00095 against −0.25189 ± 0.00097; sign 0.9458 ± 0.0015 against 0.9423 ± 0.0038; mean order 76.05 ± 0.48 against 75.17 ± 0.42.
+- Vertex evaluations per step (`examples/acceptance.rs`, `DELAYED=0` switches the stage off): n = 20: 2.05 → 0.16; n = 40: 2.88 → 0.17. Acceptance of add and remove: 16.4% → 14.6% (n = 20), 14.0% → 11.5% (n = 40).
+- `rmc-diagmc` lib (12), `engine` and `slotmap_checkpoint` (6), ab-initio `flat_parity` and `flat_batched` (10) pass.
+
+Measured on the cluster (one zen3_0512_devel node, one job, n = 120, τ = 240, about 131 s wall per run including table load, rates include warmup; `base` = vertex-amplitude cache without the first stage):
+
+| run | chains | steps/s | E₀ thermo (eV) |
+|---|---|---|---|
+| base | 128 | 5.73 × 10⁶ | −0.37890 ± 0.00062 |
+| delayed | 128 | 42.4 × 10⁶ | −0.37816 ± 0.00023 |
+| delayed | 64 | 28.3 × 10⁶ | −0.37805 ± 0.00029 |
+
+- 7.4 times the steps per second; the error bar at equal wall time shrinks by 2.64, i.e. a factor 7.0 in statistical efficiency (an error bar from one short run is itself uncertain by 15 to 20%).
+- The energies agree (base against delayed: 1.1σ).
+- With the first stage 128 chains per node beat 64 again (1.5 times the steps, error bar 0.79 of the 64-chain one), so `chains: 128` stays.
+- Profile with the first stage (same node type and config): 1.93 instructions per cycle (0.53 before), so the step no longer waits for memory. `propose_phonon` 19%, `index_of` with `round` 27%, `electron_energy` 10%, `phonon_energy` 8%, `arc_weight_estimate` 3%: about two thirds of the time is the proposal's binary search and the conversion of momenta to grid indices. The vertex evaluation is down to 9%, the measurement (`local_energy`, `Blocking::push`, `sub_counts`) is 9%. Not acted on.
+
+## Branch `performance` against `main` (2026-12-16)
+
+One zen3_0512_devel node, one job, n = 120, τ = 240, 128 chains, 128 rayon threads on the full node, config `calcs/e0-fit/tau240/n120`. `main` = `b8ef5e8` with ironmc `a18709a`; branch = `f053258` with ironmc `cdd8fd9`. Rates include warmup; wall is the sampling time without the table load.
+
+| | steps/s | wall (s) | table load (s) | E₀ thermo (eV) |
+|---|---|---|---|---|
+| main | 1.88 × 10⁶ | 172.6 | 130 | −0.37857 ± 0.00098 |
+| branch | 42.8 × 10⁶ | 161.9 | 9 | −0.37818 ± 0.00021 |
+
+- Steps per second: factor 22.8.
+- Statistical efficiency, 1 / (error bar² × wall): factor 22.9. An error bar from one short run is uncertain by 15 to 20%, so this factor carries roughly ±40%; it agrees with the step ratio.
+- The energies agree (0.4σ).
+- Not included: the full-node fix for multi-rank jobs (factor 1.20, entry above), which is in the launch script, not in the binary.

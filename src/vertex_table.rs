@@ -15,7 +15,8 @@ use rand::{RngExt, SeedableRng};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
-use std::io::{BufReader, BufWriter, Read, Write};
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
@@ -298,8 +299,151 @@ fn default_phfreq_cutoff_ev() -> f64 {
     DEFAULT_PHFREQ_CUTOFF_EV
 }
 
+/// Implemented only for `Complex<f32>` and `Complex64`. [`read_payload`]
+/// relies on that: a `repr(C)` pair of floats has no padding and every bit
+/// pattern is a valid value.
 trait StoredComplex: Copy + Send + Sync {
     fn from_f64(value: Cf) -> Self;
+}
+
+/// Σ_g w[g]·v[g] (no conjugation) of two f32 rows, accumulated in f64.
+///
+/// The summation order is fixed so that the AVX2 and the portable path give
+/// the same bits. Whole chunks of 4 elements (8 floats `x[0..8]` = re, im,
+/// re, im, …) go into 16 lanes: `p[i] += w[i]·v[i]`, `q[i] += w[i]·v[i^1]`,
+/// so the even `p` lanes hold re·re, the odd ones im·im, and `q` holds the
+/// cross terms. Then re = Σ_j (p[2j] − p[2j+1]), im = Σ_j (q[2j] + q[2j+1]),
+/// and the up to 3 leftover elements are added in order.
+fn dot_f32(w: &[Complex<f32>], v: &[Complex<f32>]) -> Cf {
+    assert_eq!(w.len(), v.len());
+    #[cfg(target_arch = "x86_64")]
+    let (p, q) = if is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 was just detected.
+        unsafe { dot_lanes_avx2(w, v) }
+    } else {
+        dot_lanes(w, v)
+    };
+    #[cfg(not(target_arch = "x86_64"))]
+    let (p, q) = dot_lanes(w, v);
+    let mut out = Cf::new(0.0, 0.0);
+    for j in 0..4 {
+        out.re += p[2 * j] - p[2 * j + 1];
+        out.im += q[2 * j] + q[2 * j + 1];
+    }
+    let rest = w.len() - w.len() % 4;
+    for (w, v) in w[rest..].iter().zip(&v[rest..]) {
+        let (a, b, c, d) = (w.re as f64, w.im as f64, v.re as f64, v.im as f64);
+        out.re += a * c - b * d;
+        out.im += a * d + b * c;
+    }
+    out
+}
+
+/// The lanes of [`dot_f32`], portable.
+fn dot_lanes(w: &[Complex<f32>], v: &[Complex<f32>]) -> ([f64; 8], [f64; 8]) {
+    let (mut p, mut q) = ([0.0; 8], [0.0; 8]);
+    for (w, v) in w.as_chunks::<4>().0.iter().zip(v.as_chunks::<4>().0) {
+        for j in 0..4 {
+            let (a, b, c, d) = (w[j].re as f64, w[j].im as f64, v[j].re as f64, v[j].im as f64);
+            p[2 * j] += a * c;
+            p[2 * j + 1] += b * d;
+            q[2 * j] += a * d;
+            q[2 * j + 1] += b * c;
+        }
+    }
+    (p, q)
+}
+
+/// The lanes of [`dot_f32`] with AVX2: 4 elements per iteration, widened to
+/// f64 before the multiply. No FMA, so the bits match [`dot_lanes`].
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+fn dot_lanes_avx2(w: &[Complex<f32>], v: &[Complex<f32>]) -> ([f64; 8], [f64; 8]) {
+    use std::arch::x86_64::*;
+    let widen = |x: __m256| {
+        (_mm256_cvtps_pd(_mm256_castps256_ps128(x)), _mm256_cvtps_pd(_mm256_extractf128_ps(x, 1)))
+    };
+    let mut acc = [_mm256_setzero_pd(); 4];
+    for (w, v) in w.as_chunks::<4>().0.iter().zip(v.as_chunks::<4>().0) {
+        // SAFETY: each chunk is 4 `repr(C)` (re, im) f32 pairs = 8 floats.
+        let (w, v) =
+            unsafe { (_mm256_loadu_ps(w.as_ptr().cast()), _mm256_loadu_ps(v.as_ptr().cast())) };
+        let (w_lo, w_hi) = widen(w);
+        let (v_lo, v_hi) = widen(v);
+        // 0xB1 swaps re and im within each pair: x[i] → x[i^1].
+        let (s_lo, s_hi) = widen(_mm256_permute_ps(v, 0xB1));
+        acc[0] = _mm256_add_pd(acc[0], _mm256_mul_pd(w_lo, v_lo));
+        acc[1] = _mm256_add_pd(acc[1], _mm256_mul_pd(w_hi, v_hi));
+        acc[2] = _mm256_add_pd(acc[2], _mm256_mul_pd(w_lo, s_lo));
+        acc[3] = _mm256_add_pd(acc[3], _mm256_mul_pd(w_hi, s_hi));
+    }
+    let (mut p, mut q) = ([0.0; 8], [0.0; 8]);
+    // SAFETY: each store writes 4 doubles into one half of an 8-element array.
+    unsafe {
+        _mm256_storeu_pd(p.as_mut_ptr(), acc[0]);
+        _mm256_storeu_pd(p.as_mut_ptr().add(4), acc[1]);
+        _mm256_storeu_pd(q.as_mut_ptr(), acc[2]);
+        _mm256_storeu_pd(q.as_mut_ptr().add(4), acc[3]);
+    }
+    (p, q)
+}
+
+// bincode writes `Complex<T>` as `re, im` in little-endian, which is the
+// in-memory layout only on a little-endian target.
+#[cfg(target_endian = "big")]
+compile_error!("the bulk vertex-table loader assumes a little-endian target");
+
+/// Bytes per parallel read task of [`read_payload`] (tiny under test so a
+/// small table still spans several chunks plus a remainder).
+const LOAD_CHUNK_BYTES: usize = if cfg!(test) { 48 } else { 8 << 20 };
+
+/// Read one bincode-encoded [`Tab`] at the reader's position: variant tag
+/// (u32), element count (u64), then the raw payload via [`read_payload`].
+fn read_tab(reader: &mut BufReader<&File>) -> Result<Tab> {
+    let (variant, len): (u32, u64) = bincode::deserialize_from(&mut *reader)?;
+    let file = *reader.get_ref();
+    let start = reader.stream_position()?;
+    let (tab, size) = match variant {
+        0 => (Tab::F32(read_payload(file, start, len)?), 8),
+        1 => (Tab::F64(read_payload(file, start, len)?), 16),
+        _ => return Err("invalid vertex-table cache; rebuild the table".into()),
+    };
+    reader.seek(SeekFrom::Start(start + len * size))?;
+    Ok(tab)
+}
+
+/// Read `len` elements stored at byte `start` of `file` straight into a
+/// `Vec`, in parallel chunks. bincode would decode them one element at a time
+/// on one thread (~0.6 GB/s; 130 s for the n=120 table). Each chunk is also
+/// first touched by the thread that reads it, so on a multi-socket node the
+/// pages spread over the NUMA nodes instead of all landing on the loader's.
+fn read_payload<T: StoredComplex>(file: &File, start: u64, len: u64) -> Result<Vec<T>> {
+    let size = size_of::<T>();
+    let fits = len
+        .checked_mul(size as u64)
+        .and_then(|bytes| start.checked_add(bytes))
+        .is_some_and(|end| end <= file.metadata().map_or(0, |meta| meta.len()));
+    if !fits {
+        return Err("truncated vertex-table cache; rebuild the table".into());
+    }
+    let len = len as usize;
+    let chunk_len = LOAD_CHUNK_BYTES / size;
+    let mut out: Vec<T> = Vec::with_capacity(len);
+    out.spare_capacity_mut()[..len].par_chunks_mut(chunk_len).enumerate().try_for_each(
+        |(i, chunk)| {
+            // SAFETY: the chunk is exclusively ours and is zeroed before the
+            // byte slice over it is formed; any bytes are a valid `T` (see
+            // `StoredComplex`).
+            let bytes = unsafe {
+                chunk.as_mut_ptr().write_bytes(0, chunk.len());
+                std::slice::from_raw_parts_mut(chunk.as_mut_ptr().cast::<u8>(), chunk.len() * size)
+            };
+            file.read_exact_at(bytes, start + (i * chunk_len * size) as u64)
+        },
+    )?;
+    // SAFETY: all `len` elements were initialized above.
+    unsafe { out.set_len(len) };
+    Ok(out)
 }
 
 impl StoredComplex for Complex<f32> {
@@ -781,7 +925,18 @@ impl VertexTable {
         let v_start = (q * self.nmodes + nu) * ncomp;
         let bra = self.cbm(kp);
         let mut out = Cf::new(0.0, 0.0);
-        if *rank_cap == usize::MAX {
+        if let (true, Tab::F32(wtab), Tab::F32(vtab)) =
+            (*rank_cap == usize::MAX, &self.wtab, &self.vtab)
+        {
+            // Production path. The components of bra band n are contiguous
+            // (`precontract`), so its factor leaves the sum:
+            // g = Ry Σ_n c_n*(k+q) Σ_{γ∈n} W[k][γ] V[q,ν][γ].
+            let (w, v) = (&wtab[u_start..u_start + ncomp], &vtab[v_start..v_start + ncomp]);
+            for n in 0..self.nbnd {
+                let band = self.pair_offsets[n * self.nbnd]..self.pair_offsets[(n + 1) * self.nbnd];
+                out += bra[n].conj() * dot_f32(&w[band.clone()], &v[band]);
+            }
+        } else if *rank_cap == usize::MAX {
             for g in 0..ncomp {
                 out += bra[self.bra_band[g] as usize].conj()
                     * self.wtab.get(u_start + g)
@@ -842,13 +997,42 @@ impl VertexTable {
         Ok(())
     }
 
+    /// Read a table body exactly as bincode lays out the struct [`Self::save`]
+    /// wrote — the fields in declaration order — except that the two tab
+    /// payloads are bulk-read by [`read_tab`].
+    fn read_body(reader: &mut BufReader<&File>) -> Result<Self> {
+        let VertexTableHead { grid_n, nbnd, nmodes, pair_offsets, s } =
+            bincode::deserialize_from(&mut *reader)?;
+        let wtab = read_tab(reader)?;
+        let bra_band = bincode::deserialize_from(&mut *reader)?;
+        let vtab = read_tab(reader)?;
+        let (cbm_evec, electron_ev, phonon_ev, long_ev, phfreq_cutoff_ev) =
+            bincode::deserialize_from(&mut *reader)?;
+        Ok(Self {
+            grid_n,
+            nbnd,
+            nmodes,
+            pair_offsets,
+            s,
+            wtab,
+            bra_band,
+            vtab,
+            cbm_evec,
+            electron_ev,
+            phonon_ev,
+            long_ev,
+            phfreq_cutoff_ev,
+        })
+    }
+
     pub fn load(path: impl AsRef<Path>) -> Result<Self> {
-        let mut reader = BufReader::new(File::open(path)?);
+        let file = File::open(path)?;
+        let mut reader = BufReader::new(&file);
         let (expected, is_shard) = read_cache_header(&mut reader)?;
         if is_shard {
             return Err("this is a shard file — reassemble the table with `table-merge`".into());
         }
-        let table: Self = bincode::deserialize_from(&mut reader)?;
+        let table = Self::read_body(&mut reader)?;
         if table.wtab.precision() != expected || table.vtab.precision() != expected {
             return Err(
                 "vertex-table cache precision flag does not match its payload; rebuild the table"
@@ -906,13 +1090,14 @@ impl VertexTable {
 
     /// Load a full shard (metadata + slab table).
     pub fn load_shard(path: impl AsRef<Path>) -> Result<(ShardMeta, Self)> {
-        let mut reader = BufReader::new(File::open(path)?);
+        let file = File::open(path)?;
+        let mut reader = BufReader::new(&file);
         let (expected, is_shard) = read_cache_header(&mut reader)?;
         if !is_shard {
             return Err("not a shard file (full vertex table?)".into());
         }
         let meta: ShardMeta = bincode::deserialize_from(&mut reader)?;
-        let table: Self = bincode::deserialize_from(&mut reader)?;
+        let table = Self::read_body(&mut reader)?;
         if table.wtab.precision() != expected || table.vtab.precision() != expected {
             return Err("shard precision flag does not match its payload; rebuild".into());
         }
@@ -1103,6 +1288,60 @@ mod tests {
     }
 
     #[test]
+    fn f32_dot_paths_agree() {
+        // 203 elements: 50 whole chunks plus a remainder of 3.
+        let row = |seed: f32| -> Vec<Complex<f32>> {
+            (0..203)
+                .map(|i| Complex::new((i as f32 * seed).sin(), (i as f32 * seed).cos() * 0.5))
+                .collect()
+        };
+        let (w, v) = (row(0.37), row(1.13));
+        let naive: Cf = w
+            .iter()
+            .zip(&v)
+            .map(|(w, v)| Cf::new(w.re as f64, w.im as f64) * Cf::new(v.re as f64, v.im as f64))
+            .sum();
+        assert!((dot_f32(&w, &v) - naive).norm() < 1.0e-12);
+        #[cfg(target_arch = "x86_64")]
+        if is_x86_feature_detected!("avx2") {
+            // SAFETY: AVX2 was just detected.
+            assert_eq!(unsafe { dot_lanes_avx2(&w, &v) }, dot_lanes(&w, &v));
+        }
+    }
+
+    #[test]
+    fn hoisted_f32_vertex_matches_the_elementwise_loop() {
+        // Uneven pair ranks, so the band ranges (0..8 and 8..14) have remainders.
+        // A finite rank cap that cuts nothing takes the elementwise loop.
+        let (grid_n, nbnd, nmodes, ncomp) = (2_usize, 2_usize, 3_usize, 14_usize);
+        let nk = grid_n.pow(3);
+        let c32 = |i: usize| Complex::new((i as f32 * 0.37).sin(), (i as f32 * 1.13).cos());
+        let table = VertexTable {
+            grid_n,
+            nbnd,
+            nmodes,
+            pair_offsets: vec![0, 3, 8, 9, 14],
+            s: vec![1.0; ncomp],
+            wtab: Tab::F32((0..nk * ncomp).map(c32).collect()),
+            bra_band: (0..ncomp).map(|g| (g >= 8) as u8).collect(),
+            vtab: Tab::F32((0..nk * nmodes * ncomp).map(|i| c32(i + 5)).collect()),
+            cbm_evec: (0..nk * nbnd).map(|i| Cf::new((i as f64).cos(), (i as f64).sin())).collect(),
+            electron_ev: vec![0.0; nk],
+            phonon_ev: vec![1.0; nk * nmodes],
+            long_ev: vec![Cf::new(0.0, 0.0); nk * nmodes],
+            phfreq_cutoff_ev: DEFAULT_PHFREQ_CUTOFF_EV,
+        };
+        for k in 0..nk {
+            for q in 0..nk {
+                for nu in 0..nmodes {
+                    let elementwise = table.short_indices_capped(k, q, nu, &1000);
+                    assert!((table.short_indices(k, q, nu) - elementwise).norm() < 1.0e-12);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn binary_cache_round_trips_both_precisions() {
         for precision in [TablePrecision::F32, TablePrecision::F64] {
             let table = VertexTable {
@@ -1111,14 +1350,25 @@ mod tests {
                 nmodes: 1,
                 pair_offsets: vec![0, 1],
                 s: vec![2.0],
+                // 25 and 31 elements: several LOAD_CHUNK_BYTES chunks plus a
+                // remainder at either precision. The loader only reads the
+                // lengths from the file, so they need not fit the grid.
                 wtab: match precision {
-                    TablePrecision::F32 => Tab::F32(vec![Complex::new(1.0, -2.0)]),
-                    TablePrecision::F64 => Tab::F64(vec![Cf::new(1.0, -2.0)]),
+                    TablePrecision::F32 => {
+                        Tab::F32((0..25).map(|i| Complex::new(i as f32, -0.5)).collect())
+                    }
+                    TablePrecision::F64 => {
+                        Tab::F64((0..25).map(|i| Cf::new(i as f64, -0.5)).collect())
+                    }
                 },
                 bra_band: vec![0],
                 vtab: match precision {
-                    TablePrecision::F32 => Tab::F32(vec![Complex::new(3.0, 4.0)]),
-                    TablePrecision::F64 => Tab::F64(vec![Cf::new(3.0, 4.0)]),
+                    TablePrecision::F32 => {
+                        Tab::F32((0..31).map(|i| Complex::new(0.25, i as f32)).collect())
+                    }
+                    TablePrecision::F64 => {
+                        Tab::F64((0..31).map(|i| Cf::new(0.25, i as f64)).collect())
+                    }
                 },
                 cbm_evec: vec![Cf::new(1.0, 0.0)],
                 electron_ev: vec![0.25],

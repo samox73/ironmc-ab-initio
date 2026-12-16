@@ -6,6 +6,7 @@ use crate::vertex_table::VertexTable;
 use nalgebra::Vector3;
 use num_complex::Complex64;
 use rand::{Rng, RngExt};
+use rayon::prelude::*;
 use rmc_diagmc::Model;
 
 #[derive(Clone, Debug)]
@@ -15,6 +16,8 @@ pub struct AbInitioModel {
     q_weight: Vec<f64>,
     q_cdf: Vec<f64>,
     q_weight_sum: f64,
+    /// `Model::arc_weight_estimate` per (q, ν): |g(Γ, q, ν)|² plus a floor.
+    g2_estimate: Vec<f64>,
 }
 
 impl AbInitioModel {
@@ -42,7 +45,20 @@ impl AbInitioModel {
                 sum
             })
             .collect();
-        Self { table, rank_cap, q_weight, q_cdf, q_weight_sum }
+        // Delayed-acceptance estimate of |g(k, q, ν)|²: its value at k = Γ.
+        // The floor (1e-3 of the mean) keeps it positive where the Γ vertex
+        // vanishes by symmetry; any positive value is exact, see the trait.
+        let mut g2_estimate: Vec<f64> = (0..table.len() * table.nmodes)
+            .into_par_iter()
+            .map(|i| {
+                table
+                    .full_indices_capped(0, i / table.nmodes, i % table.nmodes, &rank_cap)
+                    .norm_sqr()
+            })
+            .collect();
+        let floor = 1.0e-3 * g2_estimate.iter().sum::<f64>() / g2_estimate.len() as f64;
+        g2_estimate.iter_mut().for_each(|g2| *g2 += floor);
+        Self { table, rank_cap, q_weight, q_cdf, q_weight_sum, g2_estimate }
     }
 
     /// The proposal CDF search on a raw target in `[0, q_weight_sum)` — the
@@ -146,6 +162,11 @@ impl Model for AbInitioModel {
 
     fn log_momentum_measure(&self) -> f64 {
         (self.table.len() as f64).ln()
+    }
+
+    fn arc_weight_estimate(&self, q: Vector3<f64>, nu: usize) -> Option<f64> {
+        let q = self.table.index_of(q).expect("phonon momentum is not on the ab-initio grid");
+        Some(self.g2_estimate[q * self.table.nmodes + nu])
     }
 
     fn phonon_frequency_cutoff(&self) -> f64 {

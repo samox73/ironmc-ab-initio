@@ -499,7 +499,15 @@ export def submit-text [
     }
     let ranks_per_node = if $ranks > 1 { ($ranks // $nodes) } else { 1 }
     let ntasks = $ranks
-    let cpus_per_task = if $row.gpus > 0 and $ranks > 1 { $cpus // $ranks_per_node } else { $cpus }
+    # Slurm counts hardware threads, two per core: --cpus-per-task=128 is 64
+    # cores, and an srun step cannot leave them. A CPU task therefore requests
+    # two threads per core of `cpus`, and rayon runs one thread per core.
+    # Measured 2026-12-16 (n = 120, one node, 128 chains): 5.09e6 steps/s on 128
+    # threads, 6.09e6 on 256; 256 chains on 256 threads are slower (4.62e6).
+    let cpus_per_task = if $row.gpus == 0 {
+        2 * $cpus
+    } else if $ranks > 1 { $cpus // $ranks_per_node } else { $cpus }
+    let rayon_threads = if $row.gpus == 0 { $cpus | into string } else { "${SLURM_CPUS_PER_TASK:-128}" }
     # The GPU count is a per-partition constant (queue map above). VSC-5's
     # submit filter would default to all node GPUs anyway, but it only parses
     # --gres=gpu:N — never use --gpus-per-task (jobs pend forever); the
@@ -538,7 +546,7 @@ export def submit-text [
         ""
         $"export PATH=\"($cargo_dir):$HOME/.cargo/bin:$PATH\""
         "# Explicit rayon pool size; falls back to cgroup autodetection otherwise."
-        "export RAYON_NUM_THREADS=\"${SLURM_CPUS_PER_TASK:-128}\""
+        $"export RAYON_NUM_THREADS=\"($rayon_threads)\""
         $"export IRONMC_DATA_ROOT=\"($root)\""
         "# VSC-5's slurm does not export the job end time; synthesize it from"
         "# start time + walltime so the in-run deadline stop arms either way."
