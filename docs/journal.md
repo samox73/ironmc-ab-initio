@@ -495,4 +495,29 @@ Checked locally:
 - Vertex evaluations per step (`examples/acceptance.rs`, `DELAYED=0` switches the stage off): n = 20: 2.05 → 0.16; n = 40: 2.88 → 0.17. Acceptance of add and remove: 16.4% → 14.6% (n = 20), 14.0% → 11.5% (n = 40).
 - `rmc-diagmc` lib (12), `engine` and `slotmap_checkpoint` (6), ab-initio `flat_parity` and `flat_batched` (10) pass.
 
-Not measured: the speed-up on the cluster, and the error bar per wall time, which is the number that counts now that the acceptance rate differs.
+Measured on the cluster (one zen3_0512_devel node, one job, n = 120, τ = 240, about 131 s wall per run including table load, rates include warmup; `base` = vertex-amplitude cache without the first stage):
+
+| run | chains | steps/s | E₀ thermo (eV) |
+|---|---|---|---|
+| base | 128 | 5.73 × 10⁶ | −0.37890 ± 0.00062 |
+| delayed | 128 | 42.4 × 10⁶ | −0.37816 ± 0.00023 |
+| delayed | 64 | 28.3 × 10⁶ | −0.37805 ± 0.00029 |
+
+- 7.4 times the steps per second; the error bar at equal wall time shrinks by 2.64, i.e. a factor 7.0 in statistical efficiency (an error bar from one short run is itself uncertain by 15 to 20%).
+- The energies agree (base against delayed: 1.1σ).
+- With the first stage 128 chains per node beat 64 again (1.5 times the steps, error bar 0.79 of the 64-chain one), so `chains: 128` stays.
+- Profile with the first stage (same node type and config): 1.93 instructions per cycle (0.53 before), so the step no longer waits for memory. `propose_phonon` 19%, `index_of` with `round` 27%, `electron_energy` 10%, `phonon_energy` 8%, `arc_weight_estimate` 3%: about two thirds of the time is the proposal's binary search and the conversion of momenta to grid indices. The vertex evaluation is down to 9%, the measurement (`local_energy`, `Blocking::push`, `sub_counts`) is 9%. Not acted on.
+
+## Branch `performance` against `main` (2026-12-16)
+
+One zen3_0512_devel node, one job, n = 120, τ = 240, 128 chains, 128 rayon threads on the full node, config `calcs/e0-fit/tau240/n120`. `main` = `b8ef5e8` with ironmc `a18709a`; branch = `f053258` with ironmc `cdd8fd9`. Rates include warmup; wall is the sampling time without the table load.
+
+| | steps/s | wall (s) | table load (s) | E₀ thermo (eV) |
+|---|---|---|---|---|
+| main | 1.88 × 10⁶ | 172.6 | 130 | −0.37857 ± 0.00098 |
+| branch | 42.8 × 10⁶ | 161.9 | 9 | −0.37818 ± 0.00021 |
+
+- Steps per second: factor 22.8.
+- Statistical efficiency, 1 / (error bar² × wall): factor 22.9. An error bar from one short run is uncertain by 15 to 20%, so this factor carries roughly ±40%; it agrees with the step ratio.
+- The energies agree (0.4σ).
+- Not included: the full-node fix for multi-rank jobs (factor 1.20, entry above), which is in the launch script, not in the binary.
