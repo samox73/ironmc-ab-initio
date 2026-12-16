@@ -94,6 +94,8 @@ reference; this file only defines the words.
   proxy for compression error --- it overestimates the in-sampler systematic by
   $3$--$10\times$, so it never decides a budget (see \emph{gate}).
 
+\term{Rank budget, full rank} Number of singular components kept for the short-range vertex, summed over the $16$ Wannier band pairs. For LiF on the $8^{3}$ coarse grid the full rank is $8192$ ($512$ per pair); production uses $800$; the historical ``uncompressed'' reference of $1600$ ($100$ per pair) is itself a truncation. The Frobenius (matrix) error of a budget does not predict its energy error (\texttt{discretization} note).
+
 \term{Lang--Firsov / dispersionless model} Exactly solvable lattice polaron
   ($\varepsilon(\kv)=\mathrm{const}$), $E_{0}=-\bar g^{2}/\omega$ at all couplings.
   Used as an analytic validation target for the thermodynamic estimator.
@@ -175,6 +177,12 @@ reference; this file only defines the words.
   non-positive-definite; each sample carries $\operatorname{sign}(\operatorname{Re}\,w)$
   and observables are divided by $\langle s\rangle$. For LiF(e) the sign stays
   benign ($\approx0.99$); for the Fr\"ohlich model it is $\equiv1$.
+
+\term{Absolute convergence (of the diagram series)} The sum over diagram orders of the \emph{absolute values} of the order-$N$ contributions to $G(\tau)$ is finite. For one electron on a finite grid it is bounded by $e^{-(\varepsilon_{\min}-\mu)\tau}e^{M\tau^{2}/2}$ with $M=N_{\nu}\max|g|^{2}$, for every $\tau$ and coupling: the $(2N-1)!!$ diagrams of order $N$ are beaten by the time-ordering volume $\tau^{2N}/(2N)!$. Not true for many-electron connected-diagram series.
+
+\term{Ergodicity (irreducibility)} Every diagram with non-zero weight can be reached from every other by the update set (here: via order $0$, by removing and inserting arcs). Together with detailed balance and aperiodicity it makes chain averages converge to averages over $\propto|W|$. It says nothing about how fast.
+
+\term{Geometric ergodicity, Markov-chain CLT} Geometric ergodicity: the chain's distance to its target distribution decays exponentially in the number of steps. With a finite $(2+\delta)$-th moment of the estimator it implies a central limit theorem, i.e.\ that a $1/\sqrt{\text{steps}}$ error bar exists. Not proven for DiagMC update sets; replaced in practice by blocking, $\hat R$ and independent chains.
 
 \term{$|g|^{2}$-weighted proposal} The native phonon-momentum proposal distribution:
   new arc momenta are drawn $\propto|g(\qv)|^{2}$ (tabulated), so the polar $1/q^{2}$
