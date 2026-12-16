@@ -457,4 +457,16 @@ Each diagram vertex now stores its amplitude g(k, q, ν) (`Vertex::g`), with k t
 - Guard: the drift check (every 4096 cycles) now also compares every cached amplitude with a fresh one, to 10⁻⁸ relative. Not bitwise, because a continuum model with a k-dependent vertex sees momenta that differ by one rounding ((p − q) + q against p).
 - Rule for callers: `Diagram::insert_arc`, `remove_arc` and `update_arc_q` called directly leave `g` stale; call `weight::sync_vertex_cache` (or `sync_cache`) before the next ratio.
 - Not done: the flat CPU engine and the GPU kernel still evaluate four amplitudes per changed arc. Their parity tests against the slotmap engine pass unchanged, since the slotmap numbers did not change.
-- Benchmark: `cargo bench-compare` cannot compare two states of the sibling `../ironmc` checkout (both worktrees build against the live one). The speed-up is to be measured on the cluster against a kept copy of the old binary.
+- Benchmark: `cargo bench-compare` cannot compare two states of the sibling `../ironmc` checkout (both worktrees build against the live one). It was measured on the cluster against a kept copy of the old binary.
+- Measured (2026-12-16, one zen3_0512 node, batch job, one run each, n = 120, τ = 240, 128 chains, about 200 s): 4.79 × 10⁶ → 5.92 × 10⁶ steps/s including warmup, a factor 1.24. Fröhlich check on the laptop (`dmc_bench`, cheap vertex, 5 runs): −0.1% ± 0.6%, no change.
+- Launch mode matters: the same binary (430b0ac) gave 3.37 × 10⁶ steps/s under `srun --cpus-per-task=128` on 2026-12-15 and 4.79 × 10⁶ in the batch step of `sbatch --cpus-per-task=128`. Cause: Slurm counts hardware threads, so an `srun` step with 128 CPUs is confined to 64 cores with both threads each (`taskset -cp`: 8 cores per NUMA node), while the batch step may use all 256. Only rates from the same launch mode are comparable; the loader and AVX2 numbers above are all `srun` numbers.
+
+## CPU ranks request all 256 hardware threads (2026-12-16, branch `performance`)
+
+`nu/ironmc/slurm.nu`: on a CPU partition a task now requests `--cpus-per-task = 2 × cpus` (256 by default) and runs `RAYON_NUM_THREADS = cpus` (128). GPU partitions are unchanged.
+
+- Why: multi-rank CPU jobs start each rank with `srun --cpus-per-task=128`, which is 64 cores. The n = 100 and n = 120 calculations (`ranks: 5`) ran every rank on half a node. Single-rank jobs run in the batch step and were not confined.
+- Measured (one zen3_0512_devel node, one job, binary with the vertex-amplitude cache, n = 120, τ = 240, about 130 s per run, rates include warmup): `srun --cpus-per-task=128`, 128 chains: 5.09 × 10⁶ steps/s; `srun --cpus-per-task=256`, 128 chains: 6.09 × 10⁶ (factor 1.20); `srun --cpus-per-task=256`, 256 chains: 4.62 × 10⁶. So one chain per core, and no gain from the second hardware thread.
+- `--cpu-bind=none` does not help: the step stays on the same 128 CPUs. Two runs on identical CPUs differed by 5% (4.91 against 4.64 × 10⁶), which is the scatter of these one-run numbers.
+- Not identical to the measured run: there rayon had 256 threads for 128 chains; production sets 128 threads on 256 CPUs. Both keep 128 threads busy.
+- Checked by `dry_run` of `submit-text`: CPU jobs get `--cpus-per-task=256` and `RAYON_NUM_THREADS="128"` (single- and multi-rank), a 2-rank A100 job is as before.
