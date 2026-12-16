@@ -470,3 +470,29 @@ Each diagram vertex now stores its amplitude g(k, q, ν) (`Vertex::g`), with k t
 - `--cpu-bind=none` does not help: the step stays on the same 128 CPUs. Two runs on identical CPUs differed by 5% (4.91 against 4.64 × 10⁶), which is the scatter of these one-run numbers.
 - Not identical to the measured run: there rayon had 256 threads for 128 chains; production sets 128 threads on 256 CPUs. Both keep 128 threads busy.
 - Checked by `dry_run` of `submit-text`: CPU jobs get `--cpus-per-task=256` and `RAYON_NUM_THREADS="128"` (single- and multi-rank), a 2-rank A100 job is as before.
+
+## Delayed acceptance for add and remove (2026-12-16, branch `performance`; code in `../ironmc`, crate `rmc-diagmc`, and `src/model_abinitio.rs`)
+
+Why: after the vertex-amplitude cache the step is limited by memory, not arithmetic.
+
+- Profile (`perf`, one zen3_0512_devel node, n = 120, τ = 240, 128 chains): 76% of the time is the vertex evaluation (63% `dot_lanes_avx2`), at 0.53 instructions per cycle. `propose_phonon` 7%, energy lookups via `index_of` about 9%, all of `rmc-diagmc` below 3%.
+- Chain scaling on the same node (rates include warmup): 32 chains 5.47 × 10⁶ steps/s, 64 chains 7.16 × 10⁶, 128 chains 6.02 × 10⁶. Per chain 32 chains are 3.6 times faster than 128, so the node's memory bandwidth is the limit, and 64 chains gave more steps per second than 128.
+- `examples/acceptance.rs` (one chain, τ = 240): 92% (n = 20) and 94% (n = 40) of all vertex evaluations belong to moves that are then rejected.
+
+What:
+
+- `Model::arc_weight_estimate(q, ν) -> Option<f64>` (default `None`): a positive estimate of |g(k, q, ν)|² that does not depend on the electron momentum k.
+- With an estimate, `AddPhonon` and `RemovePhonon` first accept with min(1, r̃), where r̃ is the acceptance ratio with every arc's vertex pair replaced by the estimate (`weight::insert_arc_propagators`, `remove_arc_propagators`; no `vertex` call). Survivors are accepted with min(1, r / r̃), r being the true ratio. Detailed balance holds for any positive estimate.
+- `AbInitioModel`: estimate |g(Γ, q, ν)|² plus a floor of 10⁻³ of its mean, tabulated at construction (N_q × 6 values, built in parallel; one vertex evaluation per entry).
+- Models without an estimate (Fröhlich) take the old path with the same floating-point operations. The flat and GPU engines are unchanged.
+- Trajectories of the CPU production engine change: one more random number per add or remove attempt. An old checkpoint resumes, but the continued run is not bit-identical to one with the old code.
+
+Checked locally:
+
+- `delayed_acceptance_stages_are_inverse` (unit test, Fröhlich with a wrong estimate): add × remove of the same arc gives 1 to 10⁻⁹; it fails when the sign of the momentum shift in `remove_arc_propagators` is flipped.
+- `delayed_acceptance_keeps_the_exact_energy` (ignored statistical test, Holstein with a wrong q-dependent estimate): E₀ within 3σ of the exact −0.36; it fails when the second stage omits the division by r̃.
+- n = 20, τ = 240, 12 chains, binaries with and without the estimate. Seed 8, 4 × 10⁶ steps per chain: E₀ = −0.25059 ± 0.00146 without, −0.25088 ± 0.00140 with; sign 0.9396 ± 0.0036 against 0.9500 ± 0.0032 (2.2σ). Seed 9, 10⁷ steps: E₀ = −0.25120 ± 0.00095 against −0.25189 ± 0.00097; sign 0.9458 ± 0.0015 against 0.9423 ± 0.0038; mean order 76.05 ± 0.48 against 75.17 ± 0.42.
+- Vertex evaluations per step (`examples/acceptance.rs`, `DELAYED=0` switches the stage off): n = 20: 2.05 → 0.16; n = 40: 2.88 → 0.17. Acceptance of add and remove: 16.4% → 14.6% (n = 20), 14.0% → 11.5% (n = 40).
+- `rmc-diagmc` lib (12), `engine` and `slotmap_checkpoint` (6), ab-initio `flat_parity` and `flat_batched` (10) pass.
+
+Not measured: the speed-up on the cluster, and the error bar per wall time, which is the number that counts now that the acceptance rate differs.
