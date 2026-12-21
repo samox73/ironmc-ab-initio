@@ -630,3 +630,21 @@ The branch is to compare MCP with the SVD tables in memory, step rate and system
 - Checked locally: short `run-cpu` runs with and without `--mcp`, the three refusals, `calc check` on the four configs, one job body with the job's environment variables, `calc start --dry-run`, `ironmc bench mcp 40 32`. Not checked: anything on the cluster.
 - Seen in the short local runs (14 chains, 12³, τ = 60, one run each, not a benchmark): 1.5e6 steps/s uncompressed, 4.8e6 with SVD 800, 6.0e6 with MCP R=32, 4.1e6 with MCP R=64.
 - Short local runs at τ = 240 (14 chains, 12³, 7e7 steps, one run each): 1.46e6 steps/s uncompressed, 3.48e6 with SVD 800, 4.12e6 with MCP R=32; error bar of E₀ 0.6–0.7 meV, the same per step as at τ = 60 (0.20 meV at 7e8 steps); mean order 50, sign 0.96.
+
+## MCP bias on 12³ at τ = 240: below 1 meV, equal to SVD 800 (2026-12-21, cluster)
+
+`calcs/systematics/mcp`, one zen3 node per run, 128 chains, τ = 240, 3.2e9 steps each (the reference leg stopped at the deadline with 99.8 % of its steps; not continued).
+
+| vertex | bytes per point | E₀ [eV] | ΔE₀ against uncompressed [meV] |
+| --- | --- | --- | --- |
+| uncompressed | 458 752 | −0.174182 ± 0.000112 | |
+| SVD 800 | 44 800 | −0.174609 ± 0.000111 | −0.43 ± 0.16 |
+| MCP R=32, 249 vectors | 3 584 | −0.174486 ± 0.000111 | −0.30 ± 0.16 |
+| MCP R=64, 141 vectors | 7 168 | −0.174662 ± 0.000114 | −0.48 ± 0.16 |
+
+- Both MCP fits pass the 1 meV bar (4.4 and 3.3 standard errors below it).
+- MCP against SVD 800 directly (no reference involved): +0.12 ± 0.16 meV (R=32), −0.05 ± 0.16 meV (R=64).
+- All three compressed vertices are 0.3–0.5 meV below the reference (mean −0.40 ± 0.13). Either a real common shift or a reference run about 3σ high; one more reference run would tell. Not needed for the verdict.
+- The reference run took the full devel job: about 6e6 steps/s on the node, half of what I had estimated from the laptop rate per thread.
+- Still to read: the step rates of these runs and `perf.mcp-n120-r{32,64}`.
+
