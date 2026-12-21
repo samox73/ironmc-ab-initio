@@ -14,6 +14,9 @@
 !crystal.fmt
 !wigner.fmt
 !generate-k-mesh.py
+# Fit parameters of MCP factor tables (`notebooks/mcp_fit.py export`, 1 MB
+# each): the input of `ironmc tables mcp`, not regenerable without a fit.
+!*.rmcfit
 
 # ...but not the transient QE scratch input
 input_tmp.in

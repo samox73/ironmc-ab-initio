@@ -104,6 +104,41 @@ export def shard [
     $"($out).shard-($rank)-of-($shards)"
 }
 
+# MCP factor table of a fit on the grid of a production table (`mcp-table`
+# subcommand; the formulas are in src/mcp.rs). One node: the electron factors
+# come from the fit, the phonon factors are solved per q against the
+# uncompressed vertex. It logs its progress with the time left. A job that hits
+# the walltime leaves `<out>.partial`; start the calculation again and it
+# continues. Use the table with `ironmc cpu run <grid> --mcp <path>`.
+#
+#   ironmc calc new tables.mcp-n120-r32 --run "ironmc tables mcp 120" --devel
+#   # → calcs/tables/mcp-n120-r32/results/table-n120-mcp-s24-r32.rmcmcp
+export def mcp [
+    grid: int                     # grid n of the base table and of the result
+    --fit: string = "datasets/LiF/mcp-s24-r32.rmcfit"  # fit parameters (`mcp_fit.py export`), relative to the repo root
+    --rank-table: int = 800       # rank in the base table's filename
+    --k-grid: int                 # electron momenta per axis in the solve (default: 8, or the
+                                  # whole grid if 8 does not divide it)
+    --out: string                 # default: <results-or-datasets>/table-n{n}-<fit name>.rmcmcp
+] {
+    let base = (out-base)
+    mkdir $base
+    let out = ($out | default ($base | path join $"table-n($grid)-($fit | path parse | get stem).rmcmcp"))
+    let data_root = ($env.IRONMC_DATA_ROOT? | default ($ROOT | path expand))
+    let table = ($data_root | path join datasets LiF $"table-n($grid)-r($rank_table)-f32.rmcvtab")
+    cd $ROOT
+    let k_args = if $k_grid == null { [] } else { [--k-grid $k_grid] }
+    # stdout (build time, error against the direct vertex) becomes the
+    # result; the progress lines are on stderr and stay in the job log.
+    let report = (cargo run --release -p rmc-ab-initio --
+        mcp-table --table $table --fit $fit --out $out ...$k_args | lines)
+    # The binary prints to stdout only after the table is complete.
+    if ($report | is-empty) {
+        error make {msg: $"mcp-table did not finish; if it ran out of walltime, start again and it continues from ($out | path parse | get stem).partial"}
+    }
+    {table: $out, report: $report}
+}
+
 # Reassemble a full table from its shards. The shard count is discovered from the
 # files on disk (no --shards to keep in sync with the fill job — the merge runs as
 # a single task, so $SLURM_NTASKS would be 1 there). The Rust side still refuses a

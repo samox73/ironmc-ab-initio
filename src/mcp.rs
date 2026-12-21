@@ -7,22 +7,377 @@
 //! The second term is the paper's "+H.c."; the vertex is Hermitian,
 //! g_S(k,q,ν) = g_S*(k+q,−q,ν), when b̃_γ(q,ν) = b_γ*(−q,ν).
 //!
-//! Factors come from [`McpTable::synthetic`] (cost and memory tests,
-//! `examples/mcp_bench.rs`) or from a fit on the grid itself
-//! (`notebooks/mcp_fit.py`, read by [`McpTable::load_raw`]; accuracy tests,
-//! `examples/mcp_accuracy.rs`). Fitted factors are not interpolated: a table
-//! exists only on the grid it was fitted on.
+//! Factors come from
+//! - [`McpTable::synthetic`]: cost and memory tests (`examples/mcp_bench.rs`);
+//! - `notebooks/mcp_fit.py apply`, read by [`McpTable::load_raw`]: factors on
+//!   the grid of a vertex dump (accuracy tests, `examples/mcp_accuracy.rs`);
+//! - [`McpTable::build`]: a table on any grid from a [`SmoothFit`], the
+//!   production route (`mcp-table` subcommand).
+//!
+//! `build` in formulas. The electron factors are Fourier series in the
+//! orbital basis, with U the CBM eigenvector and R lattice vectors:
+//!   a_γ(k) = Σ_i U_i(k) Σ_R e^{2πi k·R} α_γ(i,R),   c likewise with ζ.
+//! The phonon factors are not parametrised. For each q they are the
+//! least-squares solution against the uncompressed short-range vertex on a
+//! subgrid K of electron momenta: with the row
+//!   D_k = (a_γ*(k+q) c_γ(k), c_γ*(k+q) a_γ(k))_γ   (length 2·rank)
+//! and d = (b, b̃),
+//!   (Σ_{k∈K} D_k† D_k) d(q,ν) = Σ_{k∈K} D_k† g_S(k,q,ν).
+//! The target is the direct Wannier sum, no SVD (as `DirectVertex`, in the
+//! mode basis and band gauge of the base table):
+//!   g_S(k,q,ν) = Ry Σ_n U_n*(k+q) Σ_a E_νa(q) Σ_Rp e^{2πi q·Rp} h_k(Rp,a,n),
+//!   h_k(Rp,a,n) = Σ_{Re,m} e^{2πi k·Re} U_m(k) g(Re,Rp,a,n,m) / (d_e d_p),
+//! with E the quantised phonon eigenvectors and d_e, d_p the Wigner-Seitz
+//! degeneracies. h_k is tabulated once for k ∈ K.
 
+use crate::epw::{Crystal, EpmatWp, EpwData, Wigner};
+use crate::longrange::{g_long_cart, project_cartesian_branches, quantized_eigenvectors};
 use crate::model_abinitio::AbInitioModel;
-use nalgebra::Vector3;
+use crate::reconstruct::{RY_TO_EV, interpolate_d_polar, phase};
+use crate::vertex_table::{VertexTable, read_complex_f32};
+use nalgebra::{DMatrix, Vector3};
 use num_complex::{Complex, Complex64};
 use rand::Rng;
 use rayon::prelude::*;
 use rmc_diagmc::Model;
 use std::f64::consts::TAU;
+use std::fs::File;
+use std::io::{Seek, SeekFrom, Write};
+use std::os::unix::fs::FileExt;
 use std::path::Path;
+use std::time::Instant;
 
 type Cf = Complex64;
+type BuildResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+/// File of a table: magic, then grid_n, nmodes, rank as u64, then `etab` and
+/// `ptab` as little-endian f32 pairs.
+const TABLE_MAGIC: &[u8; 8] = b"RMCMCPT1";
+const TABLE_HEADER: u64 = 32;
+/// File of a [`SmoothFit`].
+const FIT_MAGIC: &[u8; 8] = b"RMCMCPF1";
+/// Ridge on the normal matrix, relative to its mean diagonal (`mcp_fit.py`).
+const RIDGE: f64 = 1e-10;
+/// Phonon momenta solved together, so the tabulated h_k is streamed once per
+/// block and not once per q; 32 phase vectors fit in the L2 cache.
+const Q_BLOCK: usize = 32;
+
+/// Fit parameters of smooth electron factors, written by
+/// `notebooks/mcp_fit.py export`: magic, then rank, number of lattice vectors
+/// and number of orbitals as u64, the vectors as i64 triples, then α and ζ as
+/// complex f64, all little-endian.
+#[derive(Clone, Debug)]
+pub struct SmoothFit {
+    pub rank: usize,
+    pub nbnd: usize,
+    /// Lattice vectors R in integer multiples of the primitive vectors.
+    pub vectors: Vec<[i64; 3]>,
+    /// α_γ(i,R) at flat index `(r*nbnd + i)*rank + γ`.
+    pub alpha: Vec<Cf>,
+    /// ζ_γ(i,R), same layout.
+    pub zeta: Vec<Cf>,
+}
+
+impl SmoothFit {
+    pub fn load(path: impl AsRef<Path>) -> std::io::Result<Self> {
+        let bytes = std::fs::read(path)?;
+        let bad = || std::io::Error::other("not an MCP fit file (`mcp_fit.py export` writes one)");
+        if bytes.len() < 32 || &bytes[..8] != FIT_MAGIC {
+            return Err(bad());
+        }
+        let int = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+        let (rank, nvec, nbnd) = (int(8) as usize, int(16) as usize, int(24) as usize);
+        let coeffs = nvec * nbnd * rank;
+        if bytes.len() != 32 + nvec * 24 + 2 * coeffs * 16 {
+            return Err(bad());
+        }
+        let vectors =
+            (0..nvec).map(|r| [0, 1, 2].map(|axis| int(32 + (r * 3 + axis) * 8) as i64)).collect();
+        let complex = |start: usize| {
+            (0..coeffs)
+                .map(|i| {
+                    let at = start + i * 16;
+                    Cf::new(f64::from_bits(int(at)), f64::from_bits(int(at + 8)))
+                })
+                .collect::<Vec<_>>()
+        };
+        let alpha = complex(32 + nvec * 24);
+        let zeta = complex(32 + nvec * 24 + coeffs * 16);
+        Ok(Self { rank, nbnd, vectors, alpha, zeta })
+    }
+}
+
+/// Σ_t (hr + i·hi)[t] · (pr + i·pi)[t], the inner loop of the build. Four
+/// lanes: a plain float sum is not reordered by the compiler, so it would not
+/// vectorise. No fused multiply-add is generated, so both paths give the same bits.
+fn dot_split(hr: &[f64], hi: &[f64], pr: &[f64], pi: &[f64]) -> Cf {
+    #[cfg(target_arch = "x86_64")]
+    if std::arch::is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 was detected on this CPU.
+        return unsafe { dot_split_avx2(hr, hi, pr, pi) };
+    }
+    dot_split_lanes(hr, hi, pr, pi)
+}
+
+/// [`dot_split_lanes`] compiled for AVX2, so one lane array is one register.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+fn dot_split_avx2(hr: &[f64], hi: &[f64], pr: &[f64], pi: &[f64]) -> Cf {
+    dot_split_lanes(hr, hi, pr, pi)
+}
+
+#[inline(always)]
+fn dot_split_lanes(hr: &[f64], hi: &[f64], pr: &[f64], pi: &[f64]) -> Cf {
+    let (mut re, mut im) = ([0.0; 4], [0.0; 4]);
+    let [hr4, hi4, pr4, pi4] = [hr, hi, pr, pi].map(|x| x.as_chunks::<4>().0);
+    let chunks = hr4.iter().zip(hi4).zip(pr4).zip(pi4);
+    for (((hr, hi), pr), pi) in chunks {
+        for lane in 0..4 {
+            re[lane] += hr[lane] * pr[lane] - hi[lane] * pi[lane];
+            im[lane] += hr[lane] * pi[lane] + hi[lane] * pr[lane];
+        }
+    }
+    let (mut re, mut im) = (re.iter().sum::<f64>(), im.iter().sum::<f64>());
+    for t in hr.len() / 4 * 4..hr.len() {
+        re += hr[t] * pr[t] - hi[t] * pi[t];
+        im += hr[t] * pi[t] + hi[t] * pr[t];
+    }
+    Cf::new(re, im)
+}
+
+fn le_bytes(values: &[Complex<f32>]) -> Vec<u8> {
+    values.iter().flat_map(|z| [z.re.to_le_bytes(), z.im.to_le_bytes()]).flatten().collect()
+}
+
+/// What [`McpTable::build`] needs besides the fit.
+pub struct BuildInputs<'a> {
+    pub epw: &'a EpwData,
+    pub crystal: &'a Crystal,
+    pub wigner: &'a Wigner,
+    pub epmat: &'a EpmatWp,
+    /// Table on the target grid: its eigenvectors, phonon branches and
+    /// long-range vertex are the ones the run will use.
+    pub base: &'a VertexTable,
+}
+
+impl BuildInputs<'_> {
+    /// h_k(Rp,a,n) for the k in `ks`, as real and imaginary parts at flat
+    /// index `((kk*nmodes + a)*nbnd + n)*nrr_g + rp`.
+    fn ket_contracted(&self, ks: &[usize]) -> (Vec<f64>, Vec<f64>) {
+        let (epw, wigner, base) = (self.epw, self.wigner, self.base);
+        let (nb, nm, nre, nrp) = (epw.nbnd, epw.nmodes, epw.nrr_k, epw.nrr_g);
+        let per_k = nm * nb * nrp;
+        let (mut h_re, mut h_im) = (vec![0.0; ks.len() * per_k], vec![0.0; ks.len() * per_k]);
+        h_re.par_chunks_mut(per_k).zip(h_im.par_chunks_mut(per_k)).zip(ks).for_each(
+            |((h_re, h_im), &k)| {
+                let (point, u) = (base.point(k), &base.cbm_evec[k * nb..(k + 1) * nb]);
+                // w[re][m][n] = e^{2πi k·Re} U_m(k) / d_e, in the order of `EpmatWp::g`.
+                let mut w = vec![Cf::new(0.0, 0.0); nre * nb * nb];
+                for re in 0..nre {
+                    let p = phase(point, wigner.k.irvec[re]);
+                    for m in 0..nb {
+                        for n in 0..nb {
+                            let de = wigner.k.ndegen(re, n, m);
+                            if de > 0 {
+                                w[(re * nb + m) * nb + n] = p * u[m] / de as f64;
+                            }
+                        }
+                    }
+                }
+                let mut sum = vec![Cf::new(0.0, 0.0); nb];
+                for rp in 0..nrp {
+                    for a in 0..nm {
+                        let dp = wigner.g.ndegen(rp, 0, a / 3);
+                        if dp <= 0 {
+                            continue;
+                        }
+                        sum.fill(Cf::new(0.0, 0.0));
+                        for re in 0..nre {
+                            for m in 0..nb {
+                                for n in 0..nb {
+                                    sum[n] +=
+                                        w[(re * nb + m) * nb + n] * self.epmat.g(re, rp, a, n, m);
+                                }
+                            }
+                        }
+                        for n in 0..nb {
+                            h_re[(a * nb + n) * nrp + rp] = sum[n].re / dp as f64;
+                            h_im[(a * nb + n) * nrp + rp] = sum[n].im / dp as f64;
+                        }
+                    }
+                }
+            },
+        );
+        (h_re, h_im)
+    }
+
+    /// Relative Frobenius error of `table` against the direct vertex, over
+    /// `samples` electron momenta with 32 phonon momenta q ≠ 0 each, all
+    /// pseudo-random on the grid. Unlike the residual of the solve, this
+    /// includes momenta the phonon factors were not solved on.
+    pub fn direct_error(&self, table: &McpTable, samples: usize) -> f64 {
+        let (epw, base) = (self.epw, self.base);
+        let (nb, nm, nrp, nk) = (epw.nbnd, epw.nmodes, epw.nrr_g, base.len());
+        let (error, norm) = (0..samples)
+            .into_par_iter()
+            .map(|sample| {
+                let k = (splitmix64(sample as u64) % nk as u64) as usize;
+                let (h_re, h_im) = self.ket_contracted(&[k]);
+                let (mut error, mut norm) = (0.0, 0.0);
+                for draw in 0..32 {
+                    let q =
+                        1 + (splitmix64(!((sample * 32 + draw) as u64)) % (nk as u64 - 1)) as usize;
+                    let (point, kp) = (base.point(q), base.wrap_add(k, q));
+                    let (p_re, p_im): (Vec<f64>, Vec<f64>) = (self.wigner.g.irvec.iter())
+                        .map(|&r| phase(point, r))
+                        .map(|p| (p.re, p.im))
+                        .unzip();
+                    let phonons = interpolate_d_polar(epw, self.crystal, self.wigner, point);
+                    let evec =
+                        quantized_eigenvectors(self.crystal, &phonons, base.phfreq_cutoff_ev);
+                    let bra = &base.cbm_evec[kp * nb..(kp + 1) * nb];
+                    let cart: Vec<Cf> = (0..nm)
+                        .map(|a| {
+                            (0..nb)
+                                .map(|n| {
+                                    let row = (a * nb + n) * nrp..(a * nb + n + 1) * nrp;
+                                    bra[n].conj()
+                                        * dot_split(&h_re[row.clone()], &h_im[row], &p_re, &p_im)
+                                })
+                                .sum()
+                        })
+                        .collect();
+                    for nu in 0..nm {
+                        let target: Cf =
+                            (0..nm).map(|a| cart[a] * evec[nu * nm + a]).sum::<Cf>() * RY_TO_EV;
+                        error += (table.short(k, kp, q, nu) - target).norm_sqr();
+                        norm += target.norm_sqr();
+                    }
+                }
+                (error, norm)
+            })
+            .reduce(|| (0.0, 0.0), |x, y| (x.0 + y.0, x.1 + y.1));
+        (error / norm).sqrt()
+    }
+
+    /// (b, b̃) for the phonon momenta `q0..`, one per `nmodes*rank*2` entries
+    /// of `rows` (the `ptab` layout).
+    fn solve_block(
+        &self,
+        etab: &[Complex<f32>],
+        rank: usize,
+        ks: &[usize],
+        (h_re, h_im): (&[f64], &[f64]),
+        q0: usize,
+        rows: &mut [Complex<f32>],
+    ) -> Result<(), String> {
+        let (epw, base) = (self.epw, self.base);
+        let (nb, nm, nrp, nkk, dim) = (epw.nbnd, epw.nmodes, epw.nrr_g, ks.len(), 2 * rank);
+        let nq = rows.len() / (nm * dim);
+        let zero = Cf::new(0.0, 0.0);
+
+        // Phases e^{2πi q·Rp} and quantised eigenvectors E[ν][a] per q.
+        let (mut p_re, mut p_im) = (vec![0.0; nq * nrp], vec![0.0; nq * nrp]);
+        let mut evec = Vec::with_capacity(nq);
+        for j in 0..nq {
+            let point = base.point(q0 + j);
+            for (rp, &r) in self.wigner.g.irvec.iter().enumerate() {
+                let p = phase(point, r);
+                (p_re[j * nrp + rp], p_im[j * nrp + rp]) = (p.re, p.im);
+            }
+            let phonons = interpolate_d_polar(epw, self.crystal, self.wigner, point);
+            // The mode basis must be the base table's, or MCP short part and
+            // tabulated long part would be in different bases. Spot check.
+            if (q0 + j).is_multiple_of(251) {
+                let long = project_cartesian_branches(
+                    self.crystal,
+                    &phonons,
+                    &g_long_cart(self.crystal, epw, point),
+                    base.phfreq_cutoff_ev,
+                );
+                let stored = &base.long_ev[(q0 + j) * nm..(q0 + j + 1) * nm];
+                if long
+                    .iter()
+                    .zip(stored)
+                    .any(|(new, old)| (new - old).norm() > 1e-9 + 1e-6 * old.norm())
+                {
+                    return Err(format!(
+                        "phonon branches at q index {} differ from the base table's; it was built from other inputs or code",
+                        q0 + j
+                    ));
+                }
+            }
+            evec.push(quantized_eigenvectors(self.crystal, &phonons, base.phfreq_cutoff_ev));
+        }
+
+        // s[kk][a*nb + n][j] = Σ_Rp e^{2πi q_j·Rp} h_k(Rp,a,n); j innermost, so
+        // the results of one row of h are written next to each other.
+        let per_k = nm * nb;
+        let mut s = vec![zero; nq * nkk * per_k];
+        for row in 0..nkk * per_k {
+            let (hr, hi) = (&h_re[row * nrp..(row + 1) * nrp], &h_im[row * nrp..(row + 1) * nrp]);
+            for j in 0..nq {
+                s[row * nq + j] =
+                    dot_split(hr, hi, &p_re[j * nrp..(j + 1) * nrp], &p_im[j * nrp..(j + 1) * nrp]);
+            }
+        }
+
+        let factor = |k: usize, i: usize| f64c(etab[k * dim + i]);
+        let (mut d, mut target) = (vec![zero; dim], vec![zero; nm]);
+        for j in 0..nq {
+            let q = q0 + j;
+            // Normal matrix (upper triangle) and right-hand sides.
+            let (mut gram, mut rhs) = (vec![zero; dim * dim], vec![zero; dim * nm]);
+            for (kk, &k) in ks.iter().enumerate() {
+                let kp = base.wrap_add(k, q);
+                for gamma in 0..rank {
+                    d[gamma] = factor(kp, 2 * gamma).conj() * factor(k, 2 * gamma + 1);
+                    d[rank + gamma] = factor(kp, 2 * gamma + 1).conj() * factor(k, 2 * gamma);
+                }
+                let bra = &base.cbm_evec[kp * nb..(kp + 1) * nb];
+                target.fill(zero);
+                for a in 0..nm {
+                    let cart: Cf =
+                        (0..nb).map(|n| bra[n].conj() * s[((kk * nm + a) * nb + n) * nq + j]).sum();
+                    for nu in 0..nm {
+                        target[nu] += cart * evec[j][nu * nm + a] * RY_TO_EV;
+                    }
+                }
+                for i in 0..dim {
+                    let di = d[i].conj();
+                    for l in i..dim {
+                        gram[i * dim + l] += di * d[l];
+                    }
+                    for nu in 0..nm {
+                        rhs[i * nm + nu] += di * target[nu];
+                    }
+                }
+            }
+            let ridge = RIDGE * (0..dim).map(|i| gram[i * dim + i].re).sum::<f64>() / dim as f64;
+            let matrix = DMatrix::from_fn(dim, dim, |i, l| {
+                if i == l {
+                    gram[i * dim + i] + ridge
+                } else if i < l {
+                    gram[i * dim + l]
+                } else {
+                    gram[l * dim + i].conj()
+                }
+            });
+            let solution = matrix
+                .cholesky()
+                .ok_or_else(|| format!("normal matrix at q index {q} is not positive definite"))?
+                .solve(&DMatrix::from_row_slice(dim, nm, &rhs));
+            for nu in 0..nm {
+                for gamma in 0..rank {
+                    let at = ((j * nm + nu) * rank + gamma) * 2;
+                    rows[at] = f32c(solution[(gamma, nu)]);
+                    rows[at + 1] = f32c(solution[(rank + gamma, nu)]);
+                }
+            }
+        }
+        Ok(())
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct McpTable {
@@ -157,6 +512,168 @@ impl McpTable {
     }
 }
 
+impl McpTable {
+    /// The electron factors (a, c) of `fit` on the grid of `base`, `etab` layout.
+    pub fn electron_factors(base: &VertexTable, fit: &SmoothFit) -> Vec<Complex<f32>> {
+        let (nb, rank) = (base.nbnd, fit.rank);
+        assert_eq!(nb, fit.nbnd, "fit and table have different numbers of orbitals");
+        let mut etab = vec![Complex::new(0.0, 0.0); base.len() * rank * 2];
+        etab.par_chunks_mut(rank * 2).enumerate().for_each(|(k, row)| {
+            let (point, u) = (base.point(k), &base.cbm_evec[k * nb..(k + 1) * nb]);
+            let mut sums = vec![Cf::new(0.0, 0.0); rank * 2];
+            for (r, &vector) in fit.vectors.iter().enumerate() {
+                let p = phase(point, vector);
+                for i in 0..nb {
+                    let (x, at) = (p * u[i], (r * nb + i) * rank);
+                    for gamma in 0..rank {
+                        sums[gamma * 2] += x * fit.alpha[at + gamma];
+                        sums[gamma * 2 + 1] += x * fit.zeta[at + gamma];
+                    }
+                }
+            }
+            row.iter_mut().zip(sums).for_each(|(out, sum)| *out = f32c(sum));
+        });
+        etab
+    }
+
+    /// Build the table of `fit` on the grid of `inputs.base` and write it to
+    /// `out` (module docs for the formulas). The phonon factors are solved on
+    /// the `k_grid`³ subgrid of electron momenta; `k_grid` must divide the
+    /// grid. The file grows in order of q as `<out>.partial`, so a run that
+    /// was killed continues where it stopped when started again.
+    pub fn build(
+        inputs: &BuildInputs,
+        fit: &SmoothFit,
+        k_grid: usize,
+        out: &Path,
+    ) -> BuildResult<()> {
+        let base = inputs.base;
+        let (n, nm, rank, nk) = (base.grid_n, base.nmodes, fit.rank, base.len());
+        if k_grid == 0 || !n.is_multiple_of(k_grid) {
+            return Err(format!("--k-grid {k_grid} does not divide the grid {n}").into());
+        }
+        if k_grid.pow(3) < 2 * rank {
+            return Err(format!(
+                "{} electron momenta cannot fix {} phonon factors; raise --k-grid",
+                k_grid.pow(3),
+                2 * rank
+            )
+            .into());
+        }
+        let stride = n / k_grid;
+        let ks: Vec<usize> = (0..k_grid.pow(3))
+            .map(|i| ((i / (k_grid * k_grid) * n + i / k_grid % k_grid) * n + i % k_grid) * stride)
+            .collect();
+
+        let started = Instant::now();
+        let etab = Self::electron_factors(base, fit);
+        let tables = inputs.ket_contracted(&ks);
+        log::info!(
+            "mcp table: grid {n}, rank {rank}, {} lattice vectors, {} electron momenta per solve; \
+             electron factors and Wannier contraction took {:.0} s",
+            fit.vectors.len(),
+            ks.len(),
+            started.elapsed().as_secs_f64()
+        );
+
+        // Header and electron factors, or the state a killed run left.
+        let partial = out.with_extension("partial");
+        let mut prefix = TABLE_MAGIC.to_vec();
+        for value in [n, nm, rank] {
+            prefix.extend((value as u64).to_le_bytes());
+        }
+        prefix.extend(le_bytes(&etab));
+        let (ptab_start, q_bytes) = (prefix.len() as u64, (nm * rank * 2 * 8) as u64);
+        let mut file =
+            File::options().read(true).write(true).create(true).truncate(false).open(&partial)?;
+        let stored_len = file.metadata()?.len();
+        let mut stored = vec![0; stored_len.min(ptab_start) as usize];
+        file.read_exact_at(&mut stored, 0)?;
+        if stored[..] != prefix[..stored.len()] {
+            return Err(format!(
+                "{} was started with another fit or grid; delete it to start over",
+                partial.display()
+            )
+            .into());
+        }
+        let mut done = (stored_len.saturating_sub(ptab_start) / q_bytes) as usize;
+        if stored_len < ptab_start {
+            file.write_all_at(&prefix, 0)?;
+        } else if done > 0 {
+            log::info!("continuing {}: {done} of {nk} phonon momenta are done", partial.display());
+        }
+        drop((prefix, stored));
+        file.set_len(ptab_start + done as u64 * q_bytes)?;
+        file.seek(SeekFrom::End(0))?;
+
+        // Phonon factors, in chunks that are written as they finish.
+        let chunk_q = Q_BLOCK * 8 * rayon::current_num_threads();
+        let (started, first) = (Instant::now(), done);
+        while done < nk {
+            let hi = (done + chunk_q).min(nk);
+            let mut chunk = vec![Complex::new(0.0, 0.0); (hi - done) * nm * rank * 2];
+            chunk.par_chunks_mut(Q_BLOCK * nm * rank * 2).enumerate().try_for_each(
+                |(block, rows)| {
+                    inputs.solve_block(
+                        &etab,
+                        rank,
+                        &ks,
+                        (&tables.0, &tables.1),
+                        done + block * Q_BLOCK,
+                        rows,
+                    )
+                },
+            )?;
+            file.write_all(&le_bytes(&chunk))?;
+            file.sync_data()?;
+            done = hi;
+            let rate = (done - first) as f64 / started.elapsed().as_secs_f64();
+            log::info!(
+                "mcp phonon factors: {done}/{nk} momenta ({:.0}%), {rate:.0} per second, about {:.1} min left",
+                done as f64 * 100.0 / nk as f64,
+                (nk - done) as f64 / rate / 60.0
+            );
+        }
+        drop(file);
+        std::fs::rename(&partial, out)?;
+        Ok(())
+    }
+
+    /// Read a table file of [`Self::build`], or the raw factors of
+    /// `mcp_fit.py apply` ([`Self::load_raw`]) if the file has no table header.
+    pub fn load(path: impl AsRef<Path>, grid_n: usize, nmodes: usize) -> std::io::Result<Self> {
+        let file = File::open(&path)?;
+        let mut header = [0; TABLE_HEADER as usize];
+        if file.read_exact_at(&mut header, 0).is_err() || &header[..8] != TABLE_MAGIC {
+            return Self::load_raw(path, grid_n, nmodes);
+        }
+        let field =
+            |i: usize| u64::from_le_bytes(header[8 + 8 * i..16 + 8 * i].try_into().unwrap());
+        let rank = field(2);
+        let (e_len, p_len) =
+            (grid_n.pow(3) as u64 * rank * 2, (grid_n.pow(3) * nmodes) as u64 * rank * 2);
+        let complete = file.metadata()?.len() == TABLE_HEADER + (e_len + p_len) * 8;
+        if (field(0), field(1)) != (grid_n as u64, nmodes as u64) || !complete {
+            return Err(std::io::Error::other(format!(
+                "MCP table is for grid {} with {} branches (wanted: grid {grid_n}, {nmodes} branches) or is incomplete",
+                field(0),
+                field(1)
+            )));
+        }
+        let read = |start: u64, len: u64| {
+            read_complex_f32(&file, start, len)
+                .map_err(|error| std::io::Error::other(error.to_string()))
+        };
+        Ok(Self {
+            grid_n,
+            nmodes,
+            rank: rank as usize,
+            etab: read(TABLE_HEADER, e_len)?,
+            ptab: read(TABLE_HEADER + e_len * 8, p_len)?,
+        })
+    }
+}
+
 /// [`AbInitioModel`] with the SVD short-range vertex replaced by MCP factors;
 /// energies, the long-range vertex and the phonon proposal are the base's.
 pub struct McpModel {
@@ -257,6 +774,18 @@ mod tests {
             let neg_q = flat([0, 1, 2].map(|x| (N - cq[x]) % N));
             (k, kp, q, neg_q)
         })
+    }
+
+    #[test]
+    fn dot_split_is_the_complex_dot_product() {
+        // 11 elements: two full lanes of four and a remainder.
+        let z = |i: usize, s: f64| Cf::new((i as f64 * s).sin(), (i as f64 * s).cos() * 0.5);
+        let (h, p): (Vec<Cf>, Vec<Cf>) = (0..11).map(|i| (z(i, 0.7), z(i, 1.3))).unzip();
+        let split = |v: &[Cf]| -> (Vec<f64>, Vec<f64>) { v.iter().map(|z| (z.re, z.im)).unzip() };
+        let ((hr, hi), (pr, pi)) = (split(&h), split(&p));
+        let expected: Cf = h.iter().zip(&p).map(|(h, p)| h * p).sum();
+        assert!((dot_split(&hr, &hi, &pr, &pi) - expected).norm() < 1e-13);
+        assert!((dot_split_lanes(&hr, &hi, &pr, &pi) - expected).norm() < 1e-13);
     }
 
     #[test]

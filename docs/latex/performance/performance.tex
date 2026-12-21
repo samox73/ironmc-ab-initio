@@ -89,7 +89,7 @@ Only the slotmap CPU engine has the vertex-amplitude cache and delayed acceptanc
 \section{MCP factors instead of the SVD tables: memory and step rate}
 \label{sec:mcp}
 
-Status 2026-12-18, branch \texttt{mcp-compare}: memory and cost are measured with synthetic factors (\texttt{examples/mcp\_bench.rs}); accuracy is measured for factors fitted on the $8^{3}$ grid (\texttt{notebooks/mcp\_fit.py}, \texttt{examples/mcp\_accuracy.rs}). Added 2026-12-20: factors that are defined on any grid, tested on $12^{3}$ and $16^{3}$, with the energy checked on $12^{3}$, on the laptop at $\tau=60$~eV$^{-1}$ and on the cluster at the production $\tau=240$~eV$^{-1}$ (2026-12-21). There is no builder for a production grid.
+Status 2026-12-18, branch \texttt{mcp-compare}: memory and cost are measured with synthetic factors (\texttt{examples/mcp\_bench.rs}); accuracy is measured for factors fitted on the $8^{3}$ grid (\texttt{notebooks/mcp\_fit.py}, \texttt{examples/mcp\_accuracy.rs}). Added 2026-12-20: factors that are defined on any grid, tested on $12^{3}$ and $16^{3}$, with the energy checked on $12^{3}$, on the laptop at $\tau=60$~eV$^{-1}$ and on the cluster at the production $\tau=240$~eV$^{-1}$ (2026-12-21). A builder for production grids exists since 2026-12-21; no production table has been built yet.
 
 \paragraph{The representation.}
 Luo, Seshan, Le and Bernardi (arXiv:2611.36608) write the e--ph tensor in the Wannier-orbital and atomic-displacement basis as a momentum-conserving CP (MCP) decomposition of rank $R$,
@@ -152,6 +152,23 @@ The real engine makes $4.00\times10^{5}$ steps/s with one chain pinned to one co
 
 \paragraph{Reading.}
 The step rate rises by about $10\,\%$ for $R\le32$ and by nothing at $R=128$; the memory falls by the factor $400/R$. Both kernels are limited by memory, not arithmetic: the MCP kernel costs about $0.4~\mu$s plus $10$~ns per component, which is the same time per byte read as the SVD kernel, so vectorising it would not help. The share of the SVD evaluation is larger here than the $9\,\%$ of the $n=120$ cluster profile (Sec.~\ref{sec:cpu-2026-12}), where the bookkeeping arrays no longer fit in the cache either; the gain on the cluster was not measured. The flat CPU engine and the GPU kernel have no delayed acceptance, so their evaluation share is larger and a table that fits on the device matters more there. Not measured.
+
+\paragraph{The same harness on the cluster, $n=120$.}
+One \texttt{zen3\_0512} node, $128$ chains, the production table ($72.1$~GiB of SVD tables), $\tau=240$~eV$^{-1}$, $5$ repetitions of $3.1\times10^{6}$ steps per chain, one job per rank (\texttt{calcs/perf/mcp-n120-r32}, \texttt{-r64}, 2026-12-21).
+\begin{center}
+\begin{tabular}{lrr}
+ & job with $R=32$ & job with $R=64$ \\\hline
+MCP tables [GiB] & $5.77$ & $11.54$ \\
+kernel at random points, one thread: SVD / MCP [ns] & $1073$ / $355$ & $984$ / $493$ \\
+steps/s \texttt{real} [$10^{6}$] & $39.5\pm0.6$ & $39.5\pm0.8$ \\
+steps/s \texttt{mcp} [$10^{6}$] & $39.1\pm2.0$ & $36.9\pm0.4$ \\
+steps/s \texttt{both} [$10^{6}$] & $28.7\pm0.3$ & $23.7\pm0.3$ \\
+step time added by the SVD evaluations, \texttt{both}$-$\texttt{mcp} [ns] & $1194$ & $1929$ \\
+$t_{\mathrm{svd}}$ from \eqref{eq:mcp-gain} [$\mu$s] & $5.0$ & $8.1$ \\
+gain from \eqref{eq:mcp-gain} & $1.22$ & $1.29$ \\
+\end{tabular}
+\end{center}
+The memory is as computed: $12.5$ and $6.2$ times less. The gain is not determined by these runs. The arms \texttt{both} and \texttt{mcp} of the two jobs add the same SVD evaluations to the same kind of trajectory ($0.235$ and $0.239$ evaluations per step), yet the added step time differs by a factor $1.6$, and a larger gain at the larger rank makes no sense. So on a full node the cost of an evaluation is not additive, which \eqref{eq:mcp-gain} assumes: with $128$ chains one SVD evaluation costs $5$ to $8$ times its single-thread time, the node is limited by memory traffic, and what a read costs depends on what else is being read. The profile of the production run attributes $9\,\%$ of the step to the vertex evaluation (Sec.~\ref{sec:cpu-2026-12}), i.e.\ $1.6~\mu$s per evaluation and a gain of at most $1.10$; that number counts only the time spent inside the evaluation, not the cache misses it causes elsewhere. The honest range for rank $32$ at $n=120$ is therefore a gain between about $1.05$ and $1.2$. A direct number needs a real MCP table on that grid.
 
 \paragraph{Cheaper per evaluation is not the same as better.}
 MCP is cheaper per evaluation only below a break-even rank: $4R<800$ products for $R<200$, and $48R<12\,800$ bytes read for $R<267$. Whether our tensor is accurate enough below that rank is not known. Three properties of the SVD are lost. (i) The truncated SVD is the best approximation of its rank in the Frobenius norm (Eckart--Young) and is computed exactly; the MCP fit is a non-convex optimisation with no guarantee of reaching the best factors. (ii) SVD truncations are nested, so one decomposition serves every rank budget and the singular values give the error; MCP is fitted again for every $R$. (iii) Our SVD acts on the Wannier-space tensor, so each kept component is interpolated to any grid exactly; MCP is fitted on the coarse momentum grid, and its factors interpolate well only if they come out smooth in $\kv$.
@@ -247,7 +264,31 @@ MCP $R=64$, $N_{R}=141$ & $7\,168$ & $-0.17466\pm0.00011$ & $-0.56\pm0.14$ & $9.
 \end{center}
 Reading: (i) both MCP fits are below the $1$~meV bar set for the systematic error, by $4.5$ and $3.2$ standard errors. (ii) MCP is as accurate as the SVD tables: the differences to SVD $800$, which do not involve the reference, are $+0.12\pm0.16$~meV ($R=32$) and $-0.05\pm0.16$~meV ($R=64$). (iii) All three compressed vertices lie below the reference, their mean by $0.48\pm0.10$~meV. After the first reference leg this could still have been a fluctuation of the reference; the second leg came out higher, so the shift is real. It is therefore also the size of the SVD truncation error at $r=800$ against the truly uncompressed tensor on this grid, $-0.51\pm0.14$~meV, with the sign opposite to the $8^{3}$ value ($+0.70\pm0.15$~meV at $\tau=60$~eV$^{-1}$). (iv) Rank $64$ is not better than rank $32$: the fit, not the rank, sets the error at this level. (v) Step rate: the three compressed runs took $34$ to $42$~s each, and the rank-$64$ run came out faster than the rank-$32$ one, which the work per evaluation cannot explain; single runs of this length scatter by at least $15\,\%$. They show that MCP is not slower than the SVD on a table that fits in the cache ($77$~MB), not by how much it is faster. The uncompressed vertex is $13$ times slower than the SVD.
 
+\paragraph{The table builder (2026-12-21).}
+\texttt{mcp-table} (\texttt{McpTable::build}, \texttt{ironmc tables mcp <n>}) builds the table of a fit on the grid of a production table. The electron factors are \eqref{eq:mcp-smooth} at every $\kv$, with the eigenvectors of that table. The phonon factors solve \eqref{eq:mcp-normal} for every $\qv$ of the grid, with the sum over the $8^{3}$ subgrid of electron momenta. The target is the uncompressed short-range vertex, computed without an SVD as the direct Wannier sum with the ket side contracted first:
+\begin{equation}
+  g^{\mathcal S}(\kv,\qv,\nu)=\mathrm{Ry}\sum_{n}U^{*}_{n}(\kv+\qv)\sum_{a}E_{\nu a}(\qv)\sum_{\mathbf R_{p}}e^{2\pi i\,\qv\cdot\mathbf R_{p}}\,h_{\kv}(\mathbf R_{p},a,n),\qquad
+  h_{\kv}(\mathbf R_{p},a,n)=\sum_{\mathbf R_{e},m}\frac{e^{2\pi i\,\kv\cdot\mathbf R_{e}}\,U_{m}(\kv)\,g(\mathbf R_{e},\mathbf R_{p},a,n,m)}{d_{e}\,d_{p}},
+  \label{eq:mcp-target}
+\end{equation}
+with $g(\mathbf R_{e},\mathbf R_{p},a,n,m)$ the Wannier-space tensor in Ry ($\mathbf R_{e}$, $\mathbf R_{p}$ electron and phonon lattice vectors, $a$ the Cartesian displacement, $n,m$ orbitals), $d_{e}$, $d_{p}$ the Wigner--Seitz degeneracies and $E_{\nu a}(\qv)$ the phonon eigenvectors with the zero-point amplitude. $h_{\kv}$ is tabulated once for the $512$ momenta of the subgrid ($143$~MB), so one $\qv$ costs $512\times24$ sums over the $725$ vectors $\mathbf R_{p}$ and one $64\times64$ Cholesky solve. The mode basis must be that of the base table, because the long-range vertex of the run is tabulated in it; the builder recomputes the long-range vertex at every $251$st $\qv$ and stops if it differs.
+
+Checks, all with the rank-$32$ fit ($N_{R}=249$): on $12^{3}$ with all electron momenta the factors equal those of \texttt{mcp\_fit.py apply} to $4\times10^{-8}$ (electron) and $5\times10^{-7}$ (phonon) relative, i.e.\ single precision, and the Frobenius error is the same $0.0182$; on $16^{3}$ with the $8^{3}$ subgrid the error is $0.0202$, as from the Python route. After every build the command prints the error against \eqref{eq:mcp-target} at $256\times32$ random momentum pairs of the grid ($0.0180$ and $0.0201$ here), which is the only check available on a grid without an uncompressed table. The file is written in order of $\qv$, and a build that was killed continues when started again (tested: the result is bit-identical). Cost on the laptop: $650$ phonon momenta per second, which is $45$~min for $n=120$; a cluster node has not been timed.
+
+\paragraph{Summary of the comparison (2026-12-21).}
+MCP at rank $32$ against the SVD tables at $r=800$:
+\begin{center}
+\begin{tabular}{lll}
+ & result & measured where \\\hline
+memory & $12.5$ times less ($5.8$ against $72.1$~GiB at $n=120$) & cluster, $n=120$ \\
+systematic error of $E_{0}$ & $-0.38\pm0.14$~meV; SVD: $-0.51\pm0.14$~meV & cluster, $12^{3}$, $\tau=240$~eV$^{-1}$, $\Gamma$ \\
+step rate & not slower; gain $1.09$--$1.10$ at $n=50$ on the laptop, & laptop $n=50$, cluster $n=120$ \\
+ & between $1.05$ and $1.2$ at $n=120$, not resolved & (synthetic factors) \\
+\end{tabular}
+\end{center}
+The error bar of $1$~meV set for the systematic error is met. The table for $n=120$ and a pair of runs on it (SVD and MCP, one node each) are prepared as \texttt{tables.mcp-n120-r32} and \texttt{systematics.mcp.n120-\{svd800,r32\}}; they give the first step rate of a real MCP table at production size.
+
 \paragraph{Open.}
-(i) The bias is settled for $12^{3}$ and $\Gamma$ only (below $1$~meV, equal to the SVD within $0.16$~meV); other grids and momenta are untested. (ii) Larger support and rank together ($N_{R}=249$ at $R=64$), and a fit on $16^{3}$: at $N_{R}=249$ a factor has $996$ parameters per component against $1728$ grid points on $12^{3}$, so a larger support needs a finer fit grid. (iii) A builder for a table on a production grid. It evaluates \eqref{eq:mcp-smooth} at every fine $\kv$ and solves \eqref{eq:mcp-normal} for every fine $\qv$, which needs the uncompressed vertex at $N_{q}\times512$ momentum pairs; that Fourier fill is the cost and is not written. (iv) External momentum $\Gamma$ only; one sampler run per fit. At $R=64$ the expected step-rate gain is $6$--$7\,\%$ and the memory $6.2$ times smaller; at $R=32$, $9$--$10\,\%$ and $12.5$ times.
+(i) The bias is settled for $12^{3}$ and $\Gamma$ only (below $1$~meV, equal to the SVD within $0.16$~meV); other grids and momenta are untested. (ii) The step rate of a real MCP table at $n=120$ (the prepared runs). (iii) A run with MCP still loads the full base table, so no memory is saved yet; that needs a base table without the SVD arrays. (iv) The GPU kernel has no MCP path. (v) Larger support and rank together ($N_{R}=249$ at $R=64$) and a fit on $16^{3}$: at $N_{R}=249$ a factor has $996$ parameters per component against $1728$ grid points on $12^{3}$, so a larger support needs a finer fit grid.
 
 \end{document}

@@ -10,7 +10,7 @@ use rmc_ab_initio::eph_svd::{DEFAULT_TOL, EphSvd};
 use rmc_ab_initio::epw::{Crystal, EpmatWp, EpwData, Wigner};
 use rmc_ab_initio::flat::FlatDiagram;
 use rmc_ab_initio::flat::batched::BatchedRunOutput;
-use rmc_ab_initio::mcp::{McpModel, McpTable};
+use rmc_ab_initio::mcp::{BuildInputs, McpModel, McpTable, SmoothFit};
 use rmc_ab_initio::model::{ReducedModel, regular_grid};
 use rmc_ab_initio::model_abinitio::AbInitioModel;
 use rmc_ab_initio::reconstruct::GammaModel;
@@ -752,6 +752,47 @@ fn load_slotmap_resume(
     Ok((Some(checkpoint.chains), leg))
 }
 
+/// `mcp-table`: build the MCP factor table of a fit on the grid of a base
+/// table (`McpTable::build`). `--table` is the table the run will use with
+/// `run-cpu --mcp`; `--k-grid m` solves the phonon factors on m³ electron
+/// momenta (default 8, or the whole grid if 8 does not divide it). A killed
+/// build continues from `<out>.partial` when started again.
+fn mcp_table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
+    /// Electron momenta of the check after the build (0.3 core-seconds each).
+    const CHECK_SAMPLES: usize = 256;
+    let mut options = options(args)?;
+    let dataset =
+        PathBuf::from(options.remove("--dataset").unwrap_or_else(|| "datasets/LiF".to_string()));
+    let table_path: PathBuf = take(&mut options, "--table", None)?;
+    let fit_path: PathBuf = take(&mut options, "--fit", None)?;
+    let out: PathBuf = take(&mut options, "--out", None)?;
+    let k_grid: usize = take(&mut options, "--k-grid", Some(0))?;
+    if let Some(unknown) = options.keys().next() {
+        return Err(format!("unknown option {unknown}").into());
+    }
+    let fit = SmoothFit::load(&fit_path)?;
+    let base = VertexTable::load(&table_path)?;
+    let k_grid = match k_grid {
+        0 if base.grid_n.is_multiple_of(8) => 8,
+        0 => base.grid_n,
+        given => given,
+    };
+    let (epw, crystal, wigner, epmat) = load_vertex_inputs(&dataset)?;
+    let inputs =
+        BuildInputs { epw: &epw, crystal: &crystal, wigner: &wigner, epmat: &epmat, base: &base };
+    let started = Instant::now();
+    McpTable::build(&inputs, &fit, k_grid, &out).map_err(|error| error.to_string())?;
+    println!("wrote {} in {:.0} s", out.display(), started.elapsed().as_secs_f64());
+    // Out-of-sample check on the grid of the table itself.
+    let table = McpTable::load(&out, base.grid_n, base.nmodes)?;
+    println!(
+        "relative error of the short-range vertex against the direct Wannier sum, \
+         {CHECK_SAMPLES} x 32 random momentum pairs: {:.4}",
+        inputs.direct_error(&table, CHECK_SAMPLES)
+    );
+    Ok(())
+}
+
 /// `run-cpu`: the slotmap CPU engine — the fast production path (O(1) diagram
 /// updates, ~20× the per-core throughput of `run-flat`). Checkpoint + multi-node
 /// like `run-gpu`: resuming from a `SlotmapCheckpoint` in `--out-dir` continues
@@ -790,7 +831,7 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     // Mandatory: every run is named. An anonymous run cannot be resumed, merged,
     // or told apart from an accidental identical resubmission.
     let out_dir: PathBuf = take(&mut options, "--out-dir", None)?;
-    // MCP factors (`McpTable::load_raw`) on the table's grid: they replace the
+    // MCP factors (`McpTable::load`) on the table's grid: they replace the
     // table's SVD short-range vertex, everything else stays the table's.
     let mcp_path = options.remove("--mcp").map(PathBuf::from);
     if let Some(unknown) = options.keys().next() {
@@ -799,7 +840,7 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
 
     let table = Arc::new(VertexTable::load(&table_path)?);
     let mcp = match &mcp_path {
-        Some(path) => Some(McpTable::load_raw(path, table.grid_n, table.nmodes)?),
+        Some(path) => Some(McpTable::load(path, table.grid_n, table.nmodes)?),
         None => None,
     };
     write_run_metadata(
@@ -1076,6 +1117,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some("table") => table_command(args)?,
         Some("table-merge") => table_merge_command(args)?,
+        Some("mcp-table") => mcp_table_command(args)?,
         Some("run-cpu") => run_cpu_command(args)?,
         Some("run-flat") => run_flat_command(args)?,
         Some("check-config") => check_config_command(args)?,

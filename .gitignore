@@ -19,5 +19,7 @@ results/
 /calcs/**/*.bin
 /calcs/**/*.out
 /calcs/**/*.rmcvtab*
+/calcs/**/*.rmcmcp
+/calcs/**/*.partial
 __pycache__/
 /notes.md

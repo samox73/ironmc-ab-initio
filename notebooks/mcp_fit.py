@@ -25,13 +25,16 @@ random start.
 
     mcp_fit.py fit   <g.bin> <evec.bin> <fit.npz> <rank>
     mcp_fit.py apply <fit.npz> <g.bin> <evec.bin> [<factors.bin>]
+    mcp_fit.py export <fit.npz> <fit.bin>
     mcp_fit.py check
 
 `<g.bin> <evec.bin>` come from `GRID_N=<n> cargo run --release --example
 mcp_accuracy -- dump <g.bin> <evec.bin>`; the grid is read off the file size.
 `apply` puts a fit on the grid of the given dump (any grid for a smooth fit),
 prints the relative Frobenius error there, and writes `<factors.bin>` for
-`McpTable::load_raw`. `check` is the self-test.
+`McpTable::load_raw`. `export` writes the parameters of a smooth fit for the
+`mcp-table` subcommand of the Rust binary, which builds the table on a
+production grid without a vertex dump. `check` is the self-test.
 
 Environment: SHELLS (smooth fit with that cutoff; unset = free), ITERS (L-BFGS
 iterations, default 300), SEED (default 0), START (a `<fit.npz>` of the same
@@ -359,6 +362,16 @@ def main():
             parts = [a, c, d[:, :rank].transpose(1, 2), d[:, rank:].transpose(1, 2)]  # b: [q, ν, γ]
             np.concatenate([p.contiguous().numpy().ravel() for p in parts]).astype("<c16").tofile(
                 args[3])
+    elif mode == "export":
+        # The file `SmoothFit::load` (src/mcp.rs) reads; `mcp-table` builds a table from it.
+        saved = np.load(args[0])
+        vectors, alpha = saved["vectors"], saved["alpha"]
+        assert len(vectors), "a free fit lives on its own grid only"
+        with open(args[1], "wb") as out:
+            out.write(b"RMCMCPF1")
+            out.write(np.array([alpha.shape[1], len(vectors), NBND], dtype="<u8").tobytes())
+            out.write(vectors.astype("<i8").tobytes())
+            out.write(alpha.astype("<c16").tobytes() + saved["zeta"].astype("<c16").tobytes())
     else:
         sys.exit(__doc__)
 

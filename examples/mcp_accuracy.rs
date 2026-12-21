@@ -218,7 +218,7 @@ fn main() -> Result<()> {
                 energy("svd 800", Arc::new(AbInitioModel::new(svd800.clone())))?,
             );
             for path in &args[2..] {
-                let mcp = McpTable::load_raw(path, grid_n(), nm)?;
+                let mcp = McpTable::load(path, grid_n(), nm)?;
                 let (rank, bytes) = (mcp.rank, mcp.bytes() / len);
                 let model = Arc::new(McpModel::new(AbInitioModel::new(full.clone()), mcp));
                 row(

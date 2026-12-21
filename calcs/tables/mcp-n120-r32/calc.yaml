@@ -1,0 +1,12 @@
+title: MCP table at 120³, rank 32
+status: open
+question: Build the MCP factor table of the fit mcp-s24-r32 (rank 32, 249 lattice vectors, fitted on 12³) on the 120³ production grid. The job prints the relative error against the direct Wannier vertex; 0.018 on 12³ and 0.020 on 16³ are the references.
+run: ironmc tables mcp 120
+slurm:
+  devel: true
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-21T13:03:36+01:00
+closed_at: null
+outcome: null
+notes: []
