@@ -633,18 +633,18 @@ The branch is to compare MCP with the SVD tables in memory, step rate and system
 
 ## MCP bias on 12³ at τ = 240: below 1 meV, equal to SVD 800 (2026-12-21, cluster)
 
-`calcs/systematics/mcp`, one zen3 node per run, 128 chains, τ = 240, 3.2e9 steps each (the reference leg stopped at the deadline with 99.8 % of its steps; not continued).
+`calcs/systematics/mcp`, one zen3 node per run, 128 chains, τ = 240. Compressed runs: 3.2e9 steps, 34–42 s each. Reference: two legs of a full devel job each (−0.174182 ± 0.000112 and −0.174022 ± 0.000112 eV), 6.3e9 steps together.
 
-| vertex | bytes per point | E₀ [eV] | ΔE₀ against uncompressed [meV] |
-| --- | --- | --- | --- |
-| uncompressed | 458 752 | −0.174182 ± 0.000112 | |
-| SVD 800 | 44 800 | −0.174609 ± 0.000111 | −0.43 ± 0.16 |
-| MCP R=32, 249 vectors | 3 584 | −0.174486 ± 0.000111 | −0.30 ± 0.16 |
-| MCP R=64, 141 vectors | 7 168 | −0.174662 ± 0.000114 | −0.48 ± 0.16 |
+| vertex | bytes per point | E₀ [eV] | ΔE₀ against uncompressed [meV] | steps/s (node, one run) |
+| --- | --- | --- | --- | --- |
+| uncompressed | 458 752 | −0.174104 ± 0.000081 | | 5.8e6 |
+| SVD 800 | 44 800 | −0.174609 ± 0.000111 | −0.51 ± 0.14 | 7.6e7 |
+| MCP R=32, 249 vectors | 3 584 | −0.174486 ± 0.000111 | −0.38 ± 0.14 | 8.2e7 |
+| MCP R=64, 141 vectors | 7 168 | −0.174662 ± 0.000114 | −0.56 ± 0.14 | 9.3e7 |
 
-- Both MCP fits pass the 1 meV bar (4.4 and 3.3 standard errors below it).
+- Both MCP fits pass the 1 meV bar (4.5 and 3.2 standard errors below it).
 - MCP against SVD 800 directly (no reference involved): +0.12 ± 0.16 meV (R=32), −0.05 ± 0.16 meV (R=64).
-- All three compressed vertices are 0.3–0.5 meV below the reference (mean −0.40 ± 0.13). Either a real common shift or a reference run about 3σ high; one more reference run would tell. Not needed for the verdict.
-- The reference run took the full devel job: about 6e6 steps/s on the node, half of what I had estimated from the laptop rate per thread.
-- Still to read: the step rates of these runs and `perf.mcp-n120-r{32,64}`.
-
+- All three compressed vertices are below the reference, mean −0.48 ± 0.10 meV. After the first reference leg (mean then −0.40 ± 0.13) a high reference was still possible; the second leg came out higher, so the shift is real.
+- By-product: SVD 800 against the truly uncompressed tensor is −0.51 ± 0.14 meV on 12³ at τ = 240; at 8³ and τ = 60 it was +0.70 ± 0.15 meV. Below 1 meV both times, opposite sign.
+- Step rates: single runs of 34–42 s; rank 64 faster than rank 32 cannot be the kernel, so the scatter is at least 15 %. MCP is not slower than SVD 800 on a table in the cache; no more can be said. The uncompressed vertex is 13 times slower than SVD 800, and half as fast per core as on the laptop (my estimate of 4 min per leg was wrong; the deadline stop worked).
+- Not run yet: `perf.mcp-n120-r{32,64}` (memory and step rate at n = 120).
