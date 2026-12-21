@@ -3,11 +3,11 @@ p_ext:
 - 0.0
 - 0.0
 - 0.0
-max_tau: 60.0
+max_tau: 240.0
 num_bins: 80
 min_order: 0
 max_order: 256
-tau_fit: 30.0
+tau_fit: 120.0
 seed: 8
 chains: 128
 max_steps: 25000000
