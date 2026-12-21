@@ -9,82 +9,12 @@
 \newcommand{\qv}{\mathbf{q}}
 \newcommand{\glong}{g^{\mathcal{L}}}
 
-\title{\texttt{rmc-ab-initio}: the vertex cache\\ and GPU sampling}
+\title{\texttt{rmc-ab-initio}: GPU sampling}
 \author{Samuel Recker}
 \date{\today}
 
 \begin{document}
 \maketitle
-
-\section{Performance: the ab-initio vertex cache}
-\label{sec:performance}
-
-The full electron-momentum vertex --- the former $\Gamma$-slice non-goal (N2), now lifted ---
-cannot be reduced to the scalar $|g(\Gamma,\qv,\mathrm{LO})|^{2}$. Instead the Wannier e--ph tensor is
-compressed by a per-band-pair truncated SVD into rank-$r$ factors $u_{g}(\kv)$,
-$v_{g}(\qv,\nu)$, tabulated once on the $q$-grid; a vertex evaluation is then the rank-$r$
-contraction
-\[
-  g(\kv,\qv,\nu)\;=\;\sum_{g=1}^{r} s_{g}\,u_{g}(\kv)\,v_{g}(\qv,\nu)\;+\;\glong(\kv,\qv,\nu),
-\]
-called millions of times per DiagMC chain, so its cost sets the wall-clock. On an $8^{3}$
-grid at $r\!\sim\!150$ the factor tables are $\approx0.18$~GiB --- far larger than cache ---
-so the memory layout of the component axis $g$, not the arithmetic, dominates.
-
-\paragraph{Cache-hostile layout (before).} Storing the factors component-major,
-$u[g][\kv]$ and $v[g][\qv][\nu]$, places successive components of a single vertex sum
-$\sim\!49$~KB apart, so each of the $r$ terms is a separate cache miss and the inner
-contraction is bound entirely by memory latency.
-
-\paragraph{Fix: transpose the component axis inward.} Storing the factors $\kv$-major /
-$(\qv,\nu)$-major --- $u[\kv][g]$, $v[\qv][\nu][g]$ --- makes the $r$ components of one
-vertex evaluation contiguous, so the contraction streams two cache-line runs instead of
-striding $r$ scattered lines. The precompute is reorganized to parallelize over $\kv$
-(rather than over $g$) so it writes this layout directly.
-
-\paragraph{Effect.} For the $n_{\mathrm{sv}}$ convergence sweep ($500$k steps $\times$ $10$
-chains, $8^{3}$ grid), a single rank drops from $258\to23$~s at $r{=}50$ and
-$1033\to54$~s at $r{=}100$ --- an $11$--$19\times$ wall-clock reduction that grows with $r$.
-The evaluation is now memory-bandwidth bound on the factor tables; the $O(\text{order})$
-phase recomputation in the decay estimator is a smaller secondary term, left for later.
-
-\subsection{The CPU production engine after December 2026}
-\label{sec:cpu-2026-12}
-
-This subsection records the speed work of 2026-12-15/16 on the CPU production engine (\texttt{run-cpu}, the slotmap engine of \texttt{rmc-diagmc}). All cluster numbers are for one \texttt{zen3\_0512} node ($2$ sockets $\times$ $64$ cores, $8$ NUMA nodes of $64$~GB), the $n=120$ grid ($N_{q}=120^{3}$ points), rank $r=800$, f32 tables, fixed $\tau=240$~eV$^{-1}$ and $128$ chains (\texttt{calcs/e0-fit/tau240/n120}). The tables hold $77$~GB ($11$~GB electron factors, $66$~GB phonon factors), and one vertex evaluation reads two rows of $800$ complex f32 numbers, $6.4$~kB each. ``Steps/s'' is the node total and includes the warmup steps.
-
-\paragraph{Result.}
-\begin{center}
-\begin{tabular}{lrrrl}
- & steps/s & steps/s per core & table load & $E_{0}$ [eV] \\\hline
-\texttt{main} (\texttt{b8ef5e8}) & $1.88\times10^{6}$ & $14\,700$ & $130$~s & $-0.37857\pm0.00098$ \\
-branch (\texttt{f053258}) & $42.8\times10^{6}$ & $335\,000$ & $9$~s & $-0.37818\pm0.00021$ \\
-\end{tabular}
-\end{center}
-One job, one run each, $173$~s and $162$~s of sampling. The step rate rises by a factor $22.8$. The statistical efficiency $1/(\sigma^{2}t)$, with $\sigma$ the error bar of $E_{0}$ and $t$ the sampling time, rises by a factor $22.9$; an error bar from one short run is itself uncertain by $15$--$20\,\%$, so this second factor carries about $\pm40\,\%$. The two energies agree ($0.4\sigma$).
-
-\paragraph{The single changes.} Each factor is from its own A/B run on the cluster.
-\begin{center}
-\begin{tabular}{p{0.5\textwidth}ll}
-change & gain & trajectories \\\hline
-Parallel bulk loader for the tables & load $130\to9$~s & same \\
-Table pages first touched by the loader threads, hence spread over the $8$ NUMA nodes (before: one node after the other) & $1.94\times$ & same \\
-AVX2 dot product for the f32 rows, widened to f64, no FMA, chosen at run time & $1.36\times$ & same bits \\
-Vertex-amplitude cache: each diagram vertex keeps its $g$, a move evaluates $g$ only inside the changed time range & $1.24\times$ & same bits \\
-Delayed acceptance for add and remove (\texttt{ab-initio-diagmc} note, convergence section) & $7.4\times$ & change \\
-Launch script: a CPU rank requests all $256$ hardware threads; Slurm counts two per core, so \texttt{--cpus-per-task=128} was $64$ cores & $1.20\times$ (multi-rank jobs only) & same \\
-\end{tabular}
-\end{center}
-The product of the four in-binary factors is $24$, against the measured $22.8$. The launch-script factor is not part of the table above, which ran both binaries on the full node.
-
-\paragraph{How the bottleneck was found.}
-After the cache, a \texttt{perf} profile showed $76\,\%$ of the time in the vertex evaluation ($63\,\%$ in the dot product) at $0.53$ instructions per cycle: the processor was waiting for memory. A chain-count scan on one node gave $5.47$, $7.16$ and $6.02\times10^{6}$ steps/s for $32$, $64$ and $128$ chains, i.e.\ a chain was $3.6$ times faster with $32$ running than with $128$. The node's memory bandwidth was the limit, so only fewer bytes per step could help. Counting evaluations (\texttt{examples/acceptance.rs}, $n=40$) showed that $94\,\%$ of them belonged to moves that were then rejected. Delayed acceptance rejects most of those moves before any evaluation: $2.88\to0.17$ evaluations per step, while the acceptance of add and remove falls from $14.0\,\%$ to $11.5\,\%$.
-
-\paragraph{What limits it now.}
-With delayed acceptance the profile shows $1.93$ instructions per cycle. About two thirds of the time is bookkeeping: converting momenta to grid indices ($27\,\%$), the binary search of the phonon proposal ($19\,\%$) and the energy and estimate lookups behind the conversions ($21\,\%$). The vertex evaluation is $9\,\%$, the measurement $9\,\%$. Working on grid indices throughout would remove most of the first group without changing trajectories; this is open. A core is still $1.3$ times faster when half the node is idle ($443\,000$ steps/s per core with $64$ chains), but $128$ chains per node give the most steps in total.
-
-\paragraph{Scope.}
-Only the slotmap CPU engine has the vertex-amplitude cache and delayed acceptance. The flat CPU engine and the GPU kernel are unchanged, so the CPU figure in ``Throughput at matched physics'' below predates this work and its CPU side is out of date; the comparison has not been remeasured.
 
 \section{GPU sampling of the discretized Hamiltonian}
 \label{sec:gpu}
@@ -92,7 +22,7 @@ Only the slotmap CPU engine has the vertex-amplitude cache and delayed acceptanc
 The former non-goal N7 is lifted: the ab-initio engine runs on CUDA (CubeCL), and the port
 exists to \emph{win on throughput}, unlike the earlier Fr\"ohlich GPU port (a correctness
 vehicle). The physics favors the GPU here because the dominant cost is not pointer chasing
-but the vertex evaluation of Section~\ref{sec:performance}: a contiguous rank-$r$ complex
+but the vertex evaluation (\texttt{performance} note): a contiguous rank-$r$ complex
 dot streaming $\approx16r$ bytes per call --- a memory-\emph{bandwidth} problem, and HBM
 bandwidth is the one resource where a GPU outclasses a CPU node by an order of magnitude.
 Measured on an A100 at production rank ($r=800$, $50^{3}$ grid), the cooperative evaluation
@@ -160,7 +90,7 @@ than statistical.
 \paragraph{Throughput at matched physics.}
 At $20^{3}$, rank $800$, $\langle n\rangle\approx16$, fixed $\tau=60$~eV$^{-1}$: one A100
 sustains $8.79\times10^{6}$ steps/s (kernel-only; a full production-statistics $20^{3}$ ladder run
-is $151$~s wall), versus $2.83\times10^{6}$ steps/s measured for the production CPU engine (before the changes of Section~\ref{sec:cpu-2026-12}; not remeasured)
+is $151$~s wall), versus $2.83\times10^{6}$ steps/s measured for the production CPU engine (before the December 2026 changes recorded in the \texttt{performance} note; not remeasured)
 on a 128-core Zen3 node with the same configuration --- $3.1\times$ per GPU, $6.2\times$
 per two-GPU node. This is the CPU's \emph{best} case: the $20^{3}$ table ($0.34$~GB) fits
 the node's aggregate L3, while at $50^{3}$ ($5.4$~GB) the CPU falls to DRAM bandwidth and

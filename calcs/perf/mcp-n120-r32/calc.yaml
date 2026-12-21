@@ -1,0 +1,12 @@
+title: 'MCP rank 32 against SVD 800 at 120³: memory and step rate'
+status: open
+question: Table bytes, cost of one short-range evaluation and predicted step-rate gain of MCP rank 32 on one zen3 node, 128 chains, n = 120, tau = 240. Synthetic MCP factors on the real table (examples/mcp_bench.rs); the laptop result at n = 50 is in the performance note.
+run: ironmc bench mcp 120 32
+slurm:
+  devel: true
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-21T10:29:41+01:00
+closed_at: null
+outcome: null
+notes: []

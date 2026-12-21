@@ -17,6 +17,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let table = args.next().ok_or("usage: mc_bench <table.rmcvtab> [chains] [steps]")?;
     let chains: u64 = args.next().map_or(Ok(1), |value| value.parse())?;
     let max_steps: u64 = args.next().map_or(Ok(1_000_000), |value| value.parse())?;
+    // The bars only clutter the few lines printed here.
+    rmc_diagmc::SHOW_PROGRESS.store(false, std::sync::atomic::Ordering::Relaxed);
     let path = PathBuf::from(std::env::var("IRONMC_DATA_ROOT").unwrap_or_default()).join(table);
     let model = Arc::new(AbInitioModel::new(Arc::new(VertexTable::load(path)?)));
     // calcs/e0-fit/tau240/*/config.yaml, except chains and the step counts.

@@ -1,0 +1,12 @@
+title: CPU step rate at 80³ τ240
+status: open
+question: Step rate and error bar of one CPU node at n = 80, tau = 240 after the December 2026 speed work, to compare with the GPU runs (diagnostics.n80-tau240, dispersion.tau240.n80).
+run: ironmc cpu run 80
+slurm:
+  devel: true
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-16T16:10:55+01:00
+closed_at: null
+outcome: null
+notes: []

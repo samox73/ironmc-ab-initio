@@ -733,6 +733,10 @@ export def submit-text [
         cargo test --quiet --release -p rmc-ab-initio --features gpu-cuda --target-dir $cuda_target --no-run
     } else {
         cargo build --quiet --release
+        # ponytail: `bench mcp` runs an example, which the build above skips;
+        # sniffed from the body so the job does not compile it on walltime. A
+        # general rule (build the examples a body names) when a second one comes.
+        if ($body =~ '\bbench mcp\b') { cargo build --quiet --release --example mcp_bench }
     }
     # Pre-flight, with the binary just built: a config the run would reject —
     # or one that does not continue the results already in this calculation —

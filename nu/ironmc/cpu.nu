@@ -23,6 +23,11 @@ export def run [
     --config: string@config-names # template name or path; default ./config.yaml
     --rank: int                   # chain-offset rank; defaults to $SLURM_PROCID (multi-rank srun)
     --rank-table: int = 800       # table rank in the artifact filename
+    --table: string               # table file instead of the one named by grid and --rank-table
+                                  # (path relative to the repo root); its grid must be `grid`
+    --mcp: string                 # MCP factor file on the table's grid (path relative to the repo
+                                  # root): replaces the table's SVD short-range vertex. A run dir
+                                  # keeps the representation it was started with
     --p-ext: list<float>          # external momentum in fractional coords, e.g. [0.5 0.0 0.5] = X;
                                   # must be a grid point. Overrides the config's p_ext and becomes
                                   # part of the run's config — resubmit legs with the same value
@@ -42,7 +47,12 @@ export def run [
     # repo, which pinned jobs pass via $IRONMC_DATA_ROOT.
     let data_root = ($env.IRONMC_DATA_ROOT? | default ($ROOT | path expand))
     let rank = ($rank | default ($env.SLURM_PROCID? | default 0 | into int))
-    let table = ($data_root | path join datasets LiF $"table-n($grid)-r($rank_table)-f32.rmcvtab")
+    let table = if $table != null {
+        $data_root | path join $table
+    } else {
+        $data_root | path join datasets LiF $"table-n($grid)-r($rank_table)-f32.rmcvtab"
+    }
+    let mcp_args = if $mcp != null { [--mcp ($data_root | path join $mcp)] } else { [] }
     let out_dir = if ($out_dir | str starts-with "/") {
         $out_dir
     } else {
@@ -51,7 +61,7 @@ export def run [
     (cargo run --release -p rmc-ab-initio --
         run-cpu --table $table --config $config_path --rank $rank
         --p-ext ($p_ext | default [] | str join ",")
-        --out-dir $out_dir)
+        --out-dir $out_dir ...$mcp_args)
 }
 
 # Batched FlatDiagram CPU run (`run-flat` subcommand) — the GPU-parity reference

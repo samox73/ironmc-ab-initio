@@ -1,0 +1,240 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{bm}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\kv}{\mathbf{k}}
+\newcommand{\qv}{\mathbf{q}}
+\newcommand{\glong}{g^{\mathcal{L}}}
+
+\title{\texttt{rmc-ab-initio}: performance}
+\author{Samuel Recker}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{The vertex table layout}
+\label{sec:layout}
+
+The full electron-momentum vertex --- the former $\Gamma$-slice non-goal (N2), now lifted ---
+cannot be reduced to the scalar $|g(\Gamma,\qv,\mathrm{LO})|^{2}$. Instead the Wannier e--ph tensor is
+compressed by a per-band-pair truncated SVD into rank-$r$ factors $u_{g}(\kv)$,
+$v_{g}(\qv,\nu)$, tabulated once on the $q$-grid; a vertex evaluation is then the rank-$r$
+contraction
+\[
+  g(\kv,\qv,\nu)\;=\;\sum_{g=1}^{r} s_{g}\,u_{g}(\kv)\,v_{g}(\qv,\nu)\;+\;\glong(\kv,\qv,\nu),
+\]
+called millions of times per DiagMC chain, so its cost sets the wall-clock. On an $8^{3}$
+grid at $r\!\sim\!150$ the factor tables are $\approx0.18$~GiB --- far larger than cache ---
+so the memory layout of the component axis $g$, not the arithmetic, dominates.
+
+\paragraph{Cache-hostile layout (before).} Storing the factors component-major,
+$u[g][\kv]$ and $v[g][\qv][\nu]$, places successive components of a single vertex sum
+$\sim\!49$~KB apart, so each of the $r$ terms is a separate cache miss and the inner
+contraction is bound entirely by memory latency.
+
+\paragraph{Fix: transpose the component axis inward.} Storing the factors $\kv$-major /
+$(\qv,\nu)$-major --- $u[\kv][g]$, $v[\qv][\nu][g]$ --- makes the $r$ components of one
+vertex evaluation contiguous, so the contraction streams two cache-line runs instead of
+striding $r$ scattered lines. The precompute is reorganized to parallelize over $\kv$
+(rather than over $g$) so it writes this layout directly.
+
+\paragraph{Effect.} For the $n_{\mathrm{sv}}$ convergence sweep ($500$k steps $\times$ $10$
+chains, $8^{3}$ grid), a single rank drops from $258\to23$~s at $r{=}50$ and
+$1033\to54$~s at $r{=}100$ --- an $11$--$19\times$ wall-clock reduction that grows with $r$.
+The evaluation is now memory-bandwidth bound on the factor tables; the $O(\text{order})$
+phase recomputation in the decay estimator is a smaller secondary term, left for later.
+
+\section{The CPU production engine after December 2026}
+\label{sec:cpu-2026-12}
+
+This subsection records the speed work of 2026-12-15/16 on the CPU production engine (\texttt{run-cpu}, the slotmap engine of \texttt{rmc-diagmc}). All cluster numbers are for one \texttt{zen3\_0512} node ($2$ sockets $\times$ $64$ cores, $8$ NUMA nodes of $64$~GB), the $n=120$ grid ($N_{q}=120^{3}$ points), rank $r=800$, f32 tables, fixed $\tau=240$~eV$^{-1}$ and $128$ chains (\texttt{calcs/e0-fit/tau240/n120}). The tables hold $77$~GB ($11$~GB electron factors, $66$~GB phonon factors), and one vertex evaluation reads two rows of $800$ complex f32 numbers, $6.4$~kB each. ``Steps/s'' is the node total and includes the warmup steps.
+
+\paragraph{Result.}
+\begin{center}
+\begin{tabular}{lrrrl}
+ & steps/s & steps/s per core & table load & $E_{0}$ [eV] \\\hline
+\texttt{main} (\texttt{b8ef5e8}) & $1.88\times10^{6}$ & $14\,700$ & $130$~s & $-0.37857\pm0.00098$ \\
+branch (\texttt{f053258}) & $42.8\times10^{6}$ & $335\,000$ & $9$~s & $-0.37818\pm0.00021$ \\
+\end{tabular}
+\end{center}
+One job, one run each, $173$~s and $162$~s of sampling. The step rate rises by a factor $22.8$. The statistical efficiency $1/(\sigma^{2}t)$, with $\sigma$ the error bar of $E_{0}$ and $t$ the sampling time, rises by a factor $22.9$; an error bar from one short run is itself uncertain by $15$--$20\,\%$, so this second factor carries about $\pm40\,\%$. The two energies agree ($0.4\sigma$).
+
+\paragraph{The single changes.} Each factor is from its own A/B run on the cluster.
+\begin{center}
+\begin{tabular}{p{0.5\textwidth}ll}
+change & gain & trajectories \\\hline
+Parallel bulk loader for the tables & load $130\to9$~s & same \\
+Table pages first touched by the loader threads, hence spread over the $8$ NUMA nodes (before: one node after the other) & $1.94\times$ & same \\
+AVX2 dot product for the f32 rows, widened to f64, no FMA, chosen at run time & $1.36\times$ & same bits \\
+Vertex-amplitude cache: each diagram vertex keeps its $g$, a move evaluates $g$ only inside the changed time range & $1.24\times$ & same bits \\
+Delayed acceptance for add and remove (\texttt{ab-initio-diagmc} note, convergence section) & $7.4\times$ & change \\
+Launch script: a CPU rank requests all $256$ hardware threads; Slurm counts two per core, so \texttt{--cpus-per-task=128} was $64$ cores & $1.20\times$ (multi-rank jobs only) & same \\
+\end{tabular}
+\end{center}
+The product of the four in-binary factors is $24$, against the measured $22.8$. The launch-script factor is not part of the table above, which ran both binaries on the full node.
+
+\paragraph{How the bottleneck was found.}
+After the cache, a \texttt{perf} profile showed $76\,\%$ of the time in the vertex evaluation ($63\,\%$ in the dot product) at $0.53$ instructions per cycle: the processor was waiting for memory. A chain-count scan on one node gave $5.47$, $7.16$ and $6.02\times10^{6}$ steps/s for $32$, $64$ and $128$ chains, i.e.\ a chain was $3.6$ times faster with $32$ running than with $128$. The node's memory bandwidth was the limit, so only fewer bytes per step could help. Counting evaluations (\texttt{examples/acceptance.rs}, $n=40$) showed that $94\,\%$ of them belonged to moves that were then rejected. Delayed acceptance rejects most of those moves before any evaluation: $2.88\to0.17$ evaluations per step, while the acceptance of add and remove falls from $14.0\,\%$ to $11.5\,\%$.
+
+\paragraph{What limits it now.}
+With delayed acceptance the profile shows $1.93$ instructions per cycle. About two thirds of the time is bookkeeping: converting momenta to grid indices ($27\,\%$), the binary search of the phonon proposal ($19\,\%$) and the energy and estimate lookups behind the conversions ($21\,\%$). The vertex evaluation is $9\,\%$, the measurement $9\,\%$. Working on grid indices throughout would remove most of the first group without changing trajectories; this is open. A core is still $1.3$ times faster when half the node is idle ($443\,000$ steps/s per core with $64$ chains), but $128$ chains per node give the most steps in total.
+
+\paragraph{Scope.}
+Only the slotmap CPU engine has the vertex-amplitude cache and delayed acceptance. The flat CPU engine and the GPU kernel are unchanged, so the CPU figure in ``Throughput at matched physics'' of the \texttt{gpu-sampling} note predates this work and its CPU side is out of date; the comparison has not been remeasured.
+
+\section{MCP factors instead of the SVD tables: memory and step rate}
+\label{sec:mcp}
+
+Status 2026-12-18, branch \texttt{mcp-compare}: memory and cost are measured with synthetic factors (\texttt{examples/mcp\_bench.rs}); accuracy is measured for factors fitted on the $8^{3}$ grid (\texttt{notebooks/mcp\_fit.py}, \texttt{examples/mcp\_accuracy.rs}). Added 2026-12-20: factors that are defined on any grid, tested on $12^{3}$ and $16^{3}$, with the energy checked on $12^{3}$ (2026-12-21). There is no builder for a production grid.
+
+\paragraph{The representation.}
+Luo, Seshan, Le and Bernardi (arXiv:2611.36608) write the e--ph tensor in the Wannier-orbital and atomic-displacement basis as a momentum-conserving CP (MCP) decomposition of rank $R$,
+\begin{equation}
+  g_{ij,\kappa\alpha}(\kv,\qv)\approx\sum_{\gamma=1}^{R}A^{*}_{\gamma}(i,\kv+\qv)\,B_{\gamma}(\kappa\alpha,\qv)\,C_{\gamma}(j,\kv)+\text{H.c.},
+  \label{eq:mcp}
+\end{equation}
+with $i,j$ the orbitals of the final and initial electron, $\kappa\alpha$ the atom and Cartesian direction, $\kv$ the electron and $\qv$ the phonon momentum. $A_{\gamma}$, $B_{\gamma}$, $C_{\gamma}$ are fitted by gradient descent on the coarse grid. The paper reports a squared relative Frobenius error below $1\,\%$ at $R$ of order $10$, and for SVD a data volume about ten times larger at the same error.
+
+\paragraph{Evaluation in our engine.}
+Our engine needs one band (the conduction band minimum, eigenvector $U_{i}(\kv)$) and phonon branches $\nu$ (eigenvector $e_{\kappa\alpha,\nu}(\qv)$, zero-point amplitude included). Hermiticity of the tensor reads $g_{ij,\kappa\alpha}(\kv,\qv)=g^{*}_{ji,\kappa\alpha}(\kv+\qv,-\qv)$, which fixes the H.c.\ term. Contracting \eqref{eq:mcp} gives the short-range vertex
+\begin{equation}
+  g^{\mathcal S}(\kv,\qv,\nu)=\sum_{\gamma=1}^{R}\Bigl[a^{*}_{\gamma}(\kv+\qv)\,b_{\gamma}(\qv,\nu)\,c_{\gamma}(\kv)+c^{*}_{\gamma}(\kv+\qv)\,\tilde b_{\gamma}(\qv,\nu)\,a_{\gamma}(\kv)\Bigr],
+  \label{eq:mcp-cbm}
+\end{equation}
+with $a_{\gamma}(\kv)=\sum_{i}U_{i}(\kv)A_{\gamma}(i,\kv)$, $c_{\gamma}(\kv)=\sum_{j}U_{j}(\kv)C_{\gamma}(j,\kv)$, $b_{\gamma}(\qv,\nu)=\sum_{\kappa\alpha}B_{\gamma}(\kappa\alpha,\qv)\,e_{\kappa\alpha,\nu}(\qv)$ and $\tilde b_{\gamma}(\qv,\nu)=\sum_{\kappa\alpha}B^{*}_{\gamma}(\kappa\alpha,-\qv)\,e_{\kappa\alpha,\nu}(\qv)$. The long-range term $\glong$ is added as before. One evaluation reads three rows of $2R$ complex numbers: $(a,c)$ at $\kv$, $(a,c)$ at $\kv+\qv$, and $(b,\tilde b)$ at $(\qv,\nu)$.
+
+\paragraph{Relation to the SVD tables.}
+The SVD form of Sec.~\ref{sec:layout} with the band contraction, $g^{\mathcal S}=\sum_{n}U^{*}_{n}(\kv+\qv)\sum_{\gamma\in n}W_{\gamma}(\kv)V_{\gamma}(\qv,\nu)$, is the first term of \eqref{eq:mcp-cbm} with $a_{\gamma}(\kv+\qv)$ fixed to $U_{n(\gamma)}(\kv+\qv)$, where $n(\gamma)$ is the bra band of component $\gamma$. MCP lets the fit choose this factor and lets one component serve all band pairs.
+
+\paragraph{Memory.}
+With complex f32 ($8$ bytes), $6$ branches and one electron row plus six phonon rows per grid point:
+\begin{center}
+\begin{tabular}{lrrrr}
+ & bytes per grid point & table at $n=120$ & bytes read per evaluation & complex products \\\hline
+SVD, $r=800$ & $7\cdot800\cdot8=44\,800$ & $77.4$~GB & $12\,800$ & $800$ \\
+MCP, rank $R$ & $7\cdot2R\cdot8=112R$ & $0.194R$~GB & $48R$ & $4R$ \\
+MCP, $R=16$ & $1\,792$ & $3.1$~GB & $768$ & $64$ \\
+MCP, $R=64$ & $7\,168$ & $12.4$~GB & $3\,072$ & $256$ \\
+\end{tabular}
+\end{center}
+The memory ratio is $400/R$. The remaining arrays (energies, $\glong$, eigenvectors, proposal tables) take about $280$ bytes per point, $0.5$~GB at $n=120$, and do not change. $\tilde b$ could be read from the row at $-\qv$ instead of stored, which would give $64R$ bytes per point, but that relies on $e(-\qv)=e^{*}(\qv)$ holding for the tabulated eigenvectors, degenerate branches included.
+
+The byte counts are confirmed by the harness. With the SVD tables freed, the process holds $0.25$~GiB at $R=16$ and $0.88$~GiB at $R=64$ on the $n=50$ grid, against $5.2$~GiB for the SVD tables alone.
+
+\paragraph{How the step rate was measured.}
+The MCP factors are synthetic: plane waves on small lattice vectors, added to the real long-range vertex, with the root-mean-square of the real short-range vertex ($0.134$~eV). Three arms alternate in one process, five repetitions each, $1.1\times10^{6}$ steps per chain, production $\tau=240$~eV$^{-1}$ configuration: \texttt{real} is the unchanged engine on the real table; \texttt{mcp} uses the synthetic vertex; \texttt{both} uses the same synthetic vertex and in addition computes and discards the SVD contraction at the same $(\kv,\qv,\nu)$. The arms \texttt{mcp} and \texttt{both} run the same trajectory, so their step times differ by the SVD evaluations alone. With $e$ the number of vertex evaluations per step and $T$ the time of one step of one chain,
+\begin{equation}
+  t_{\mathrm{svd}}=\frac{T_{\texttt{both}}-T_{\texttt{mcp}}}{e_{\mathrm{syn}}},\qquad
+  T_{\mathrm{new}}=T_{\texttt{real}}-e_{\mathrm{real}}\,(t_{\mathrm{svd}}-t_{\mathrm{mcp}}),\qquad
+  \text{gain}=\frac{T_{\texttt{real}}}{T_{\mathrm{new}}} .
+  \label{eq:mcp-gain}
+\end{equation}
+$t_{\mathrm{svd}}$ is the time of one SVD evaluation inside the engine and $t_{\mathrm{mcp}}$ that of one MCP evaluation, taken as $t_{\mathrm{svd}}$ times the cost ratio of the two kernels at random points. The ratio $T_{\texttt{both}}/T_{\texttt{mcp}}$ itself is not the gain: the synthetic trajectory has the mean order of the real one ($87$--$99$ against $92$) but makes more evaluations per step ($e_{\mathrm{syn}}=0.22$--$0.27$ against $e_{\mathrm{real}}=0.18$), because the value at $\Gamma$ is a poorer estimate of the synthetic vertex. No amplitude matches both numbers, so the gain is computed for the real trajectory through \eqref{eq:mcp-gain}.
+
+\paragraph{Result.}
+Laptop, $14$ hardware threads, $n=50$ table ($5.2$~GiB of SVD tables), 2026-12-18. The SVD kernel takes $1990$~ns at random points.
+\begin{center}
+\begin{tabular}{rrrrrr}
+$R$ & bytes per point & memory ratio & MCP kernel [ns] & gain, $1$ chain & gain, $14$ chains \\\hline
+$8$ & $896$ & $50$ & $499$ & $1.108$ & $1.125$ \\
+$16$ & $1\,792$ & $25$ & $537$ & $1.102$ & $1.112$ \\
+$32$ & $3\,584$ & $12.5$ & $691$ & $1.090$ & $1.101$ \\
+$64$ & $7\,168$ & $6.2$ & $1057$ & $1.063$ & $1.070$ \\
+$128$ & $14\,336$ & $3.1$ & $1677$ & $1.021$ & $1.024$ \\
+free vertex & & & $0$ & $1.15$ & $1.17$ \\
+\end{tabular}
+\end{center}
+The real engine makes $4.00\times10^{5}$ steps/s with one chain pinned to one core and $2.68\times10^{6}$ with $14$ chains. One SVD evaluation costs $1.8~\mu$s inside the engine with one chain and $4.1$--$4.4~\mu$s with $14$, when the chains share the memory bandwidth; that is $13\,\%$ and $14$--$15\,\%$ of the step. The gains are differences of step times with a relative standard error near $1\,\%$ each, so they are good to about $\pm0.01$. On the $n=40$ table the arms \texttt{mcp} and \texttt{both} gave a similar $t_{\mathrm{svd}}$ (about $1.6~\mu$s and $4.5~\mu$s); the \texttt{real} arm was not run there.
+
+\paragraph{Reading.}
+The step rate rises by about $10\,\%$ for $R\le32$ and by nothing at $R=128$; the memory falls by the factor $400/R$. Both kernels are limited by memory, not arithmetic: the MCP kernel costs about $0.4~\mu$s plus $10$~ns per component, which is the same time per byte read as the SVD kernel, so vectorising it would not help. The share of the SVD evaluation is larger here than the $9\,\%$ of the $n=120$ cluster profile (Sec.~\ref{sec:cpu-2026-12}), where the bookkeeping arrays no longer fit in the cache either; the gain on the cluster was not measured. The flat CPU engine and the GPU kernel have no delayed acceptance, so their evaluation share is larger and a table that fits on the device matters more there. Not measured.
+
+\paragraph{Cheaper per evaluation is not the same as better.}
+MCP is cheaper per evaluation only below a break-even rank: $4R<800$ products for $R<200$, and $48R<12\,800$ bytes read for $R<267$. Whether our tensor is accurate enough below that rank is not known. Three properties of the SVD are lost. (i) The truncated SVD is the best approximation of its rank in the Frobenius norm (Eckart--Young) and is computed exactly; the MCP fit is a non-convex optimisation with no guarantee of reaching the best factors. (ii) SVD truncations are nested, so one decomposition serves every rank budget and the singular values give the error; MCP is fitted again for every $R$. (iii) Our SVD acts on the Wannier-space tensor, so each kept component is interpolated to any grid exactly; MCP is fitted on the coarse momentum grid, and its factors interpolate well only if they come out smooth in $\kv$.
+
+\paragraph{Accuracy on the $8^{3}$ grid: what was fitted.}
+On the $8^{3}$ grid the fine grid is the coarse grid, so fitted factors can be used without interpolation. The object fitted is the short-range vertex exactly as the sampler uses it, $g^{\mathcal S}(\kv,\qv,\nu)$ of the uncompressed tensor (every singular value kept, $8192$ components) for all $512\times512$ momentum pairs and $6$ branches. The model is \eqref{eq:mcp-cbm} with $b_{\gamma}$ and $\tilde b_{\gamma}$ as independent factors. The loss is the squared error summed over $\qv\neq0$, without weights. For fixed $a$, $c$ it is quadratic in $(b,\tilde b)$ and separates over $\qv$, so these are solved exactly and only $a$, $c$ are optimised (L-BFGS, PyTorch, random start). This differs from the paper, which fits the full orbital tensor of \eqref{eq:mcp}; a rank-$R$ fit of that tensor contracts to a rank-$R$ form of ours, so at equal $R$ our fit is the more accurate one. It is the best case for MCP.
+
+\paragraph{Accuracy on the $8^{3}$ grid: result.}
+Errors against the uncompressed vertex. ``Frobenius'' is the relative error $\lVert g-g_{\mathrm{ref}}\rVert/\lVert g_{\mathrm{ref}}\rVert$ of the short-range vertex over $\qv\neq0$; $\Delta E^{(2)}$ the error of the second-order energy at $\Gamma$; $\Delta E_{0}$ the error of the ground-state energy from the sampler (fixed $\tau=60$~eV$^{-1}$, $5\times10^{7}$ steps per chain, one chain per thread, the configuration of the $\Delta_{\mathrm{rank}}$ gate). The reference is $E_{0}=-0.12284\pm0.00010$~eV.
+\begin{center}
+\begin{tabular}{lrrrr}
+vertex & bytes per point & Frobenius & $\Delta E^{(2)}$ [meV] & $\Delta E_{0}$ [meV] \\\hline
+SVD, $r=800$ & $44\,800$ & $0.068$ & $+1.64$ & $+0.70\pm0.15$ \\
+MCP $R=8$, start 0 & $896$ & $0.145$ & $-0.20$ & $+0.24\pm0.15$ \\
+MCP $R=8$, start 1 & $896$ & $0.253$ & $-2.45$ & $-2.28\pm0.15$ \\
+MCP $R=16$, start 0 & $1\,792$ & $0.065$ & $-1.24$ & $-1.41\pm0.16$ \\
+MCP $R=16$, start 1 & $1\,792$ & $0.069$ & $-0.24$ & $-0.34\pm0.15$ \\
+MCP $R=32$, $250$ iterations & $3\,584$ & $0.053$ & $-1.19$ & $-1.36\pm0.14$ \\
+MCP $R=32$, $800$ iterations & $3\,584$ & $0.026$ & $-0.21$ & $-0.40\pm0.15$ \\
+MCP $R=64$, $300$ iterations & $7\,168$ & $0.011$ & $+0.05$ & $-0.09\pm0.15$ \\
+\end{tabular}
+\end{center}
+
+\paragraph{Accuracy on the $8^{3}$ grid: reading.}
+(i) The error goes to zero with $R$. At $R=64$ it is zero within $0.15$~meV, with $6.2$ times less memory than the SVD tables, whose error is $0.70$~meV. At $R=32$ it is $0.4$~meV with $12.5$ times less memory. (ii) Below $R=32$ the fit does not fix the energy error. Two fits at $R=16$ with the same Frobenius error differ by $1$~meV in $E_{0}$, and the two at $R=8$ by $2.5$~meV; the small error of one $R=8$ fit is a cancellation, not accuracy. A rank must be certified per fit, in the sampler. (iii) $\Delta E^{(2)}$ follows $\Delta E_{0}$ within $0.5$~meV for all MCP fits, so it is a usable screen before a sampler run; for the SVD it overestimates, as known. (iv) The MCP errors are mostly negative (energy too low), the SVD error positive: truncation only removes coupling, a fit can add it. (v) The fits at $R=32$ and $R=64$ were still improving when stopped, so their numbers are upper bounds. One sampler run per fit; the statistical error is the quoted one.
+
+\paragraph{Factors for any grid: smooth electron factors.}
+Free factors fitted on the $8^{3}$ grid exist only at its $512$ points. For a fine grid the electron factors are written as short Fourier series in the orbital basis,
+\begin{equation}
+  a_{\gamma}(\kv)=\sum_{i}U_{i}(\kv)\sum_{\mathbf R}e^{2\pi i\,\kv\cdot\mathbf R}\,\alpha_{\gamma}(i,\mathbf R),\qquad
+  c_{\gamma}(\kv)=\sum_{j}U_{j}(\kv)\sum_{\mathbf R}e^{2\pi i\,\kv\cdot\mathbf R}\,\zeta_{\gamma}(j,\mathbf R),
+  \label{eq:mcp-smooth}
+\end{equation}
+with $U_{i}(\kv)$ the eigenvector of the conduction band minimum in the orbital basis ($4$ orbitals), $\mathbf R$ the lattice vectors with $\lvert\mathbf R\rvert^{2}\le s\,a^{2}/4$ ($a$ the cubic lattice constant, $s$ the cutoff), $\kv$ in crystal coordinates and $\mathbf R$ in integer multiples of the primitive vectors. The numbers of lattice vectors are $N_{R}=19,55,141,249$ for $s=4,8,16,24$. The fit parameters are $\alpha_{\gamma}$ and $\zeta_{\gamma}$, $2\cdot4\,N_{R}$ complex numbers per component, and they do not refer to a grid: \eqref{eq:mcp-smooth} gives $a$, $c$ at every $\kv$. This is the orbital form $A_{\gamma}(i,\kv)$, $C_{\gamma}(j,\kv)$ of \eqref{eq:mcp} with the range of the factors cut off, fitted to the contracted vertex.
+
+\paragraph{Factors for any grid: the phonon factors are solved, not interpolated.}
+For fixed $a$, $c$ the squared error is quadratic in $(b_{\gamma},\tilde b_{\gamma})$ and separates over $\qv$ and $\nu$. With the design vector $D_{\kv}=\bigl(a^{*}_{\gamma}(\kv+\qv)c_{\gamma}(\kv),\,c^{*}_{\gamma}(\kv+\qv)a_{\gamma}(\kv)\bigr)_{\gamma}$ of length $2R$, the optimum at one $\qv$ solves the normal equations
+\begin{equation}
+  G(\qv)\,d(\qv,\nu)=r(\qv,\nu),\qquad
+  G(\qv)=\sum_{\kv}D^{\dagger}_{\kv}D_{\kv},\qquad
+  r(\qv,\nu)=\sum_{\kv}D^{\dagger}_{\kv}\,g^{\mathcal S}(\kv,\qv,\nu),
+  \label{eq:mcp-normal}
+\end{equation}
+with $d=(b,\tilde b)$ (a relative ridge of $10^{-10}$ is added to $G$). So $b$, $\tilde b$ are never parametrised. On a new grid they are solved again from the vertex on that grid; the sum over $\kv$ may run over a subgrid (below). The price is that a table on a fine grid needs the uncompressed vertex for every fine $\qv$ at the $\kv$ of the subgrid.
+
+\paragraph{Factors for any grid: the fit.}
+The loss is the residual of \eqref{eq:mcp-normal}, summed over $\qv\neq0$ and $\nu$, divided by $\sum\lvert g^{\mathcal S}\rvert^{2}$; it depends on $\alpha$, $\zeta$ only (variable projection), and by the envelope theorem its gradient is the one at fixed $d$. Each block of $G(\qv)$ is a cross-correlation over $\kv$, e.g.\ $\sum_{\kv}a_{\gamma}(\kv+\qv)a^{*}_{\gamma'}(\kv+\qv)\,c^{*}_{\gamma}(\kv)c_{\gamma'}(\kv)$, so $G$ for all $\qv$ comes from fast Fourier transforms. Optimiser: L-BFGS with history $30$ and a strong-Wolfe line search, random start damped as $e^{-\lvert\mathbf R\rvert^{2}/a^{2}}$, optionally continued from an earlier fit. One loss and gradient evaluation takes $2.3$~s on the $12^{3}$ grid at $R=32$ and $8$~s at $R=64$ (laptop, $14$ threads); the right-hand side $r$ and its gradient are compiled loops (Numba). \texttt{notebooks/mcp\_fit.py check} compares the Fourier form of $G$, the projected loss and its gradient with a brute-force version on a $4^{3}$ grid. A loss weighted by $1/(\varepsilon(\qv)+\omega_{\nu}(\qv))$ ($\varepsilon$ the band energy above the minimum, $\omega_{\nu}$ the phonon energy) was tried at $R=32$ and changed neither the fine-grid error ($0.0391$ against $0.0389$) nor $\Delta E^{(2)}$; it was dropped.
+
+\paragraph{Fine grids: Frobenius error.}
+Relative Frobenius error of $g^{\mathcal S}$ over $\qv\neq0$ against the uncompressed vertex on three grids. The $12^{3}$ and $16^{3}$ vertices are Wannier-interpolated; $12^{3}$ and $16^{3}$ share only $4^{3}$ points. For each row $\alpha$, $\zeta$ are fitted on the grid named and $b$, $\tilde b$ solved on the grid of the column. In brackets: $b$, $\tilde b$ from the $8^{3}$ subgrid of $\kv$ ($512$ of $4096$ points).
+\begin{center}
+\begin{tabular}{lrrrrl}
+fitted on & $R$ & $N_{R}$ & on $8^{3}$ & on $12^{3}$ & on $16^{3}$ \\\hline
+$8^{3}$ & $32$ & $19$ & $0.0258$ & $0.0435$ & $0.0437$ ($0.0444$) \\
+$8^{3}$ & $32$ & $55$ & $0.0132$ & $0.0389$ & \\
+$8^{3}$ & $64$ & $55$ & $0.0064$ & $0.0351$ & \\
+$12^{3}$ & $32$ & $19$ & $0.0265$ & $0.0420$ & $0.0422$ ($0.0429$) \\
+$12^{3}$ & $32$ & $55$ & $0.0207$ & $0.0346$ & $0.0349$ ($0.0358$) \\
+$12^{3}$ & $32$ & $141$ & $0.0209$ & $0.0254$ & $0.0258$ ($0.0269$) \\
+$12^{3}$ & $32$ & $249$ & $0.0158$ & $0.0182$ & $0.0191$ ($0.0202$) \\
+$12^{3}$ & $64$ & $55$ & $0.0140$ & $0.0288$ & $0.0292$ ($0.0324$) \\
+$12^{3}$ & $64$ & $141$ & $0.0173$ & $0.0212$ & $0.0217$ ($0.0239$) \\
+\end{tabular}
+\end{center}
+The $12^{3}$ fits ran $400$ iterations and were still improving slowly (the squared error fell by about $10\,\%$ over the last $100$). Reading: (i) the smooth factors carry over. A fit on $12^{3}$ has the same error on $16^{3}$, within $5\,\%$, up to the largest support tried. (ii) The $8^{3}$ points are easier than the points in between: every fit is better on $8^{3}$ than elsewhere, and a fit on $8^{3}$ overfits them (rank $64$: $0.006$ there, $0.035$ on $12^{3}$). The $8^{3}$ accuracies above are therefore too optimistic for a fine grid, and a fit has to be done on a grid finer than the coarse one. (iii) On a fine grid the support limits the error more than the rank: at $R=32$ the error falls as $0.042$, $0.035$, $0.025$, $0.018$ for $N_{R}=19,55,141,249$, while doubling the rank at fixed support gains about $17\,\%$. (iv) Solving $b$, $\tilde b$ from $512$ electron momenta costs $2$--$10\,\%$ in error.
+
+\paragraph{Fine grids: energy on the $12^{3}$ grid.}
+Sampler as for the $8^{3}$ table, on $12^{3}$; reference $E_{0}=-0.17380\pm0.00020$~eV. All MCP rows share the one reference run, so its error of $0.20$~meV is common to them.
+\begin{center}
+\begin{tabular}{lrrrr}
+vertex & bytes per point & Frobenius & $\Delta E^{(2)}$ [meV] & $\Delta E_{0}$ [meV] \\\hline
+SVD, $r=800$ & $44\,800$ & $0.0724$ & $+0.74$ & $-0.19\pm0.28$ \\
+MCP $R=32$, fit $8^{3}$, $N_{R}=19$ & $3\,584$ & $0.0435$ & $-0.76$ & $-1.56\pm0.28$ \\
+MCP $R=32$, fit $8^{3}$, $N_{R}=55$ & $3\,584$ & $0.0389$ & $-0.86$ & $-1.64\pm0.28$ \\
+MCP $R=32$, fit $12^{3}$, $N_{R}=19$ & $3\,584$ & $0.0420$ & $-1.58$ & $-2.20\pm0.29$ \\
+MCP $R=32$, fit $12^{3}$, $N_{R}=55$ & $3\,584$ & $0.0346$ & $-0.11$ & $-0.73\pm0.29$ \\
+MCP $R=32$, fit $12^{3}$, $N_{R}=249$ & $3\,584$ & $0.0182$ & $-0.12$ & $-0.60\pm0.28$ \\
+MCP $R=64$, fit $12^{3}$, $N_{R}=141$ & $7\,168$ & $0.0212$ & $-0.15$ & $-0.39\pm0.27$ \\
+\end{tabular}
+\end{center}
+Reading: (i) the fits on $8^{3}$ and the fit with $N_{R}=19$ are $1.6$ to $2.2$~meV too low; they are not usable. (ii) The three fits on $12^{3}$ with $N_{R}\ge55$ are $0.4$ to $0.7$~meV too low, each $1.4$ to $2.5$ standard errors from zero. They cannot be told apart at this statistics: halving the Frobenius error from $0.035$ to $0.018$ moved the energy by $0.13\pm0.28$~meV. So the Frobenius error stopped predicting the energy error below about $0.035$, and the estimate from the $8^{3}$ table (zero energy error at a Frobenius error near $0.011$) is not confirmed or refuted. (iii) The SVD at $800$ is zero within $0.3$~meV; the best MCP fits are $0.2$ to $0.4$~meV below it, not significant either. (iv) All MCP errors are negative, and $\Delta E_{0}$ lies $0.2$ to $0.8$~meV below $\Delta E^{(2)}$, so $\Delta E^{(2)}$ near zero does not certify a fit. Resolving $0.3$~meV at two standard errors needs about four times the steps.
+
+\paragraph{Open.}
+(i) Whether the remaining $0.4$--$0.6$~meV of the best fits is real: a sampler run with four times the steps on $12^{3}$ would tell. The factor files of the two fits not run ($N_{R}=141$ at $R=32$, $N_{R}=55$ at $R=64$) are in \texttt{datasets/LiF/mcp-fits/}. (ii) Larger support and rank together ($N_{R}=249$ at $R=64$), and a fit on $16^{3}$: at $N_{R}=249$ a factor has $996$ parameters per component against $1728$ grid points on $12^{3}$, so a larger support needs a finer fit grid. (iii) A builder for a table on a production grid. It evaluates \eqref{eq:mcp-smooth} at every fine $\kv$ and solves \eqref{eq:mcp-normal} for every fine $\qv$, which needs the uncompressed vertex at $N_{q}\times512$ momentum pairs; that Fourier fill is the cost and is not written. (iv) External momentum $\Gamma$ only; one sampler run per fit. At $R=64$ the expected step-rate gain is $6$--$7\,\%$ and the memory $6.2$ times smaller; at $R=32$, $9$--$10\,\%$ and $12.5$ times.
+
+\end{document}

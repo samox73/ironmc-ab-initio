@@ -2,6 +2,7 @@
 #
 #   make download     fetch the big outputs of calcs/ (*.h5, job logs) from VSC-5
 #   make upload-epw   send the EPW e-ph tensor (datasets/LiF/out/*.epmatwp) to VSC-5
+#   make upload-mcp   send the inputs of the MCP accuracy test on the 12³ grid to VSC-5
 #   make mount-vsc    sshfs-mount VSC-5's runs/ archive at ./runs-vsc (unmount-vsc to undo)
 #   make build-vsc    release build tuned for the VSC-5 zen3 nodes
 #
@@ -26,7 +27,7 @@ REPLICA            := recker@replica.mpi.univie.ac.at
 
 .DEFAULT_GOAL := download
 
-.PHONY: download upload-epw sync-replica mount-vsc unmount-vsc build-vsc
+.PHONY: download upload-epw upload-mcp sync-replica mount-vsc unmount-vsc build-vsc
 
 # The gitignored outputs worth having locally: batches.h5 and the diagnostics
 # files (the notebooks' input) and the job logs. Dumps and checkpoints (*.bin)
@@ -46,6 +47,19 @@ upload-epw:
 	let dest = $$"($$data)/ironmc-ab-initio/datasets/LiF/out"
 	ssh -S none -p $(VSC_PORT) $(VSC_HOST) mkdir -p $$dest
 	rsync -avP -e 'ssh -S none -p $(VSC_PORT)' ...(glob datasets/LiF/out/*.epmatwp) $$"$(VSC_HOST):($$dest)/"
+
+# Inputs of calcs/systematics/mcp (0.9 GB): the uncompressed and the SVD-800
+# table on the 12³ grid (`examples/mcp_accuracy.rs` builds them) and the fitted
+# MCP factor files (`notebooks/mcp_fit.py apply`). All gitignored. `/./` marks
+# where the path kept on the cluster starts (rsync --relative).
+MCP_FILES := mcp-accuracy-n12-full-f32.rmcvtab mcp-accuracy-n12-r800-f32.rmcvtab \
+             mcp-fits/at12-fitn12-s24-r32.bin mcp-fits/at12-fitn12-s16-r64.bin
+upload-mcp:
+	@let data = (ssh -S none -p $(VSC_PORT) $(VSC_HOST) printenv DATA | str trim)
+	if ($$data | is-empty) { error make { msg: "DATA is empty on $(VSC_HOST) — is it set?" } }
+	let dest = $$"($$data)/ironmc-ab-initio/datasets/LiF"
+	ssh -S none -p $(VSC_PORT) $(VSC_HOST) mkdir -p $$dest
+	rsync -avP --relative -e 'ssh -S none -p $(VSC_PORT)' ...("$(MCP_FILES)" | split row " " | each {|f| $$"datasets/LiF/./($$f)" }) $$"$(VSC_HOST):($$dest)/"
 
 sync-replica:
 	rsync -avP --exclude=/target/ --exclude=/mcforge/ ../ironmc/ $(REPLICA):~/ironmc/

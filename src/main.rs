@@ -10,6 +10,7 @@ use rmc_ab_initio::eph_svd::{DEFAULT_TOL, EphSvd};
 use rmc_ab_initio::epw::{Crystal, EpmatWp, EpwData, Wigner};
 use rmc_ab_initio::flat::FlatDiagram;
 use rmc_ab_initio::flat::batched::BatchedRunOutput;
+use rmc_ab_initio::mcp::{McpModel, McpTable};
 use rmc_ab_initio::model::{ReducedModel, regular_grid};
 use rmc_ab_initio::model_abinitio::AbInitioModel;
 use rmc_ab_initio::reconstruct::GammaModel;
@@ -403,6 +404,7 @@ fn load_resume(
 /// legs but records nothing about the table, so without this check a resume
 /// against the wrong table would silently mix estimators. Rank 0 creates the
 /// file (via temp + rename, so a concurrent rank never reads a torn file).
+#[allow(clippy::too_many_arguments)]
 fn write_run_metadata(
     out_dir: &Path,
     rank: u64,
@@ -412,8 +414,10 @@ fn write_run_metadata(
     svd_rank: usize,
     // The external momentum this run samples (fractional coordinates).
     p_ext: nalgebra::Vector3<f64>,
+    // MCP factor file and rank, if the short-range vertex is MCP (`run-cpu --mcp`).
+    mcp: Option<(&Path, usize)>,
 ) -> BoxResult<()> {
-    let metadata = serde_json::json!({
+    let mut metadata = serde_json::json!({
         "engine": engine,
         "grid": grid_n,
         // Components actually kept by the SVD (the filename's r<N> is the cap).
@@ -421,6 +425,14 @@ fn write_run_metadata(
         "table": table_path.file_name().map(|name| name.to_string_lossy()),
         "p_ext": [p_ext.x, p_ext.y, p_ext.z],
     });
+    // Only present for MCP runs, so the files of SVD runs are unchanged and a
+    // run dir cannot be continued in the other representation (check below).
+    if let Some((path, rank)) = mcp {
+        metadata["mcp"] = serde_json::json!({
+            "file": path.file_name().map(|name| name.to_string_lossy()),
+            "rank": rank,
+        });
+    }
     let path = out_dir.join("run-metadata.json");
     if path.exists() {
         let recorded: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
@@ -434,7 +446,7 @@ fn write_run_metadata(
             return Err(format!(
                 "{} does not match this invocation: recorded {recorded}, this run would \
                  write {metadata}; refusing to continue a run with a different table, engine, \
-                 or external momentum",
+                 external momentum, or vertex representation",
                 path.display()
             )
             .into());
@@ -461,7 +473,7 @@ fn write_rank_dump(
     rank: u64,
     leg: u64,
     config: &DiagConfig,
-    model: &AbInitioModel,
+    model: &dyn Model,
     data: &MeasurementData,
     steps_done: u64,
 ) -> BoxResult<()> {
@@ -653,6 +665,7 @@ fn run_flat_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         table.grid_n,
         table.s.len(),
         config.p_ext,
+        None,
     )?;
     let model = Arc::new(AbInitioModel::new(table));
     let chain_offset = rank * config.chains;
@@ -746,6 +759,8 @@ fn load_slotmap_resume(
 /// whose cadence restarts per leg — see `SlotmapCheckpoint`), and independent
 /// `--rank`s across nodes merge offline. Each invocation runs one leg (up to
 /// `max_steps`/chain or until the deadline); legs accumulate via `merge`.
+/// `--mcp <factors>` replaces the table's SVD short-range vertex by MCP factors
+/// (`McpModel`); the choice is made once here and recorded in `run-metadata.json`.
 fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     use rmc_ab_initio::dump::SlotmapCheckpoint;
 
@@ -775,11 +790,18 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     // Mandatory: every run is named. An anonymous run cannot be resumed, merged,
     // or told apart from an accidental identical resubmission.
     let out_dir: PathBuf = take(&mut options, "--out-dir", None)?;
+    // MCP factors (`McpTable::load_raw`) on the table's grid: they replace the
+    // table's SVD short-range vertex, everything else stays the table's.
+    let mcp_path = options.remove("--mcp").map(PathBuf::from);
     if let Some(unknown) = options.keys().next() {
         return Err(format!("unknown option {unknown}").into());
     }
 
     let table = Arc::new(VertexTable::load(&table_path)?);
+    let mcp = match &mcp_path {
+        Some(path) => Some(McpTable::load_raw(path, table.grid_n, table.nmodes)?),
+        None => None,
+    };
     write_run_metadata(
         &out_dir,
         rank,
@@ -788,8 +810,12 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         table.grid_n,
         table.s.len(),
         config.p_ext,
+        mcp_path.as_deref().zip(mcp.as_ref().map(|mcp| mcp.rank)),
     )?;
-    let model = Arc::new(AbInitioModel::new(table));
+    let model: Arc<dyn Model> = match mcp {
+        Some(mcp) => Arc::new(McpModel::new(AbInitioModel::new(table), mcp)),
+        None => Arc::new(AbInitioModel::new(table)),
+    };
     let chain_offset = rank * config.chains;
 
     std::fs::create_dir_all(&out_dir)?;
@@ -804,7 +830,7 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
 
     // This leg's samples → RankDump (for merge); every chain's final state → the
     // checkpoint (for the next leg).
-    write_rank_dump(&out_dir, rank, leg, &config, &model, &leg_out.data, leg_out.steps_done)?;
+    write_rank_dump(&out_dir, rank, leg, &config, &*model, &leg_out.data, leg_out.steps_done)?;
     write_diagnostics(
         &out_dir,
         rank,
@@ -960,6 +986,7 @@ fn run_gpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         table.grid_n,
         table.s.len(),
         config.p_ext,
+        None,
     )?;
     let model = Arc::new(AbInitioModel::new(table));
     let chain_offset = rank * config.chains;
