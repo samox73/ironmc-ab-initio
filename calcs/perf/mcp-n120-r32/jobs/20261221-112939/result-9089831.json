@@ -1,0 +1,16 @@
+[
+  "short-range vertex rms: real 1.3448e-1 eV, synthetic 1.3448e-1 eV",
+  "svd tables: 800 components, 44800 bytes/point, 72.098 GiB",
+  "mcp tables: rank 32, 3584 bytes/point, 5.768 GiB, ratio 12.5",
+  "ns per short-range evaluation at random points: svd 1073.4, mcp 355.2, ratio 3.0",
+  "real table: mean order 102.44, vertex evaluations per step 0.179",
+  "synthetic : mean order 103.79, vertex evaluations per step 0.235",
+  "128 chains, 5 reps; steps/sec is the total over chains",
+  "steps/sec real: 39472918 +- 630429",
+  "steps/sec mcp : 39146309 +- 1998057",
+  "steps/sec both: 28678220 +- 344919",
+  "per evaluation in the engine: svd 4960 ns (measured), mcp 1641 ns (svd times the kernel ratio)",
+  "real table: step 3246 ns, of which svd evaluations 27.3%",
+  "predicted gain of rank 32 on the real trajectory: 1.224 (bound for a free vertex: 1.376)",
+  "VmRSS at exit: 78.45 GiB"
+]
