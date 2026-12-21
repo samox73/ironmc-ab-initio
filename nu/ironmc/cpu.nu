@@ -11,10 +11,14 @@
 # engine remains available as the `run-flat` subcommand — the GPU-parity
 # reference — but is not exposed here.
 
-use common.nu [ROOT config-names resolve-config run-dirs run-dumps]
+use common.nu [ROOT MCP_FIT config-names resolve-config run-dirs run-dumps]
 
 # CPU run of a DiagConfig on this node's cores; writes a RankDump + Checkpoint
-# into --out-dir for resume and `merge`. The config is the job's snapshot
+# into --out-dir for resume and `merge`. The short-range vertex is the standard
+# MCP table of the grid (datasets/LiF/table-n{n}-mcp-s24-r32.rmcmcp, built by
+# `tables mcp` and `tables promote --mcp`); the SVD arrays of the table file
+# are then not read. --svd selects the SVD tables. A run dir keeps the
+# representation it was started with: a dir with SVD results continues as SVD. The config is the job's snapshot
 # ($IRONMC_CONFIG) inside a job, else --config (a path or a template name from
 # configs/, e.g. lif-slotmap), else ./config.yaml. lif-slotmap and lif-flat are
 # kept identical for a clean 1:1 engine comparison.
@@ -25,9 +29,9 @@ export def run [
     --rank-table: int = 800       # table rank in the artifact filename
     --table: string               # table file instead of the one named by grid and --rank-table
                                   # (path relative to the repo root); its grid must be `grid`
-    --mcp: string                 # MCP factor file on the table's grid (path relative to the repo
-                                  # root): replaces the table's SVD short-range vertex. A run dir
-                                  # keeps the representation it was started with
+    --mcp: string                 # MCP factor file instead of the standard one of the grid (path
+                                  # relative to the repo root)
+    --svd                         # short-range vertex from the table's SVD arrays, not from MCP
     --p-ext: list<float>          # external momentum in fractional coords, e.g. [0.5 0.0 0.5] = X;
                                   # must be a grid point. Overrides the config's p_ext and becomes
                                   # part of the run's config — resubmit legs with the same value
@@ -52,12 +56,28 @@ export def run [
     } else {
         $data_root | path join datasets LiF $"table-n($grid)-r($rank_table)-f32.rmcvtab"
     }
-    let mcp_args = if $mcp != null { [--mcp ($data_root | path join $mcp)] } else { [] }
     let out_dir = if ($out_dir | str starts-with "/") {
         $out_dir
     } else {
         $data_root | path join $out_dir
     }
+    if $svd and $mcp != null {
+        error make {msg: "--svd and --mcp exclude each other"}
+    }
+    # A run dir that was started with the SVD tables has no `mcp` entry.
+    let recorded = ($out_dir | path join run-metadata.json)
+    let started_svd = ($recorded | path exists) and (open $recorded | get mcp?) == null
+    let mcp_file = if $svd or ($mcp == null and $started_svd) {
+        null
+    } else if $mcp != null {
+        $data_root | path join $mcp
+    } else {
+        $data_root | path join datasets LiF $"table-n($grid)-($MCP_FIT).rmcmcp"
+    }
+    if $mcp_file != null and not ($mcp_file | path exists) {
+        error make {msg: $"no MCP table at ($mcp_file): build it \(`ironmc tables mcp ($grid)`, then `ironmc tables promote ($grid) --mcp`\), or pass --svd for the SVD tables"}
+    }
+    let mcp_args = if $mcp_file != null { [--mcp $mcp_file] } else { [] }
     (cargo run --release -p rmc-ab-initio --
         run-cpu --table $table --config $config_path --rank $rank
         --p-ext ($p_ext | default [] | str join ",")

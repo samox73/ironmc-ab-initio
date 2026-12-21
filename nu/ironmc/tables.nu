@@ -36,7 +36,7 @@
 #   ironmc tables merge-shards 65 --out /tmp/merged.rmcvtab
 #   (open --raw /tmp/ref.rmcvtab | hash sha256) == (open --raw /tmp/merged.rmcvtab | hash sha256)
 
-use common.nu [ROOT CUDA_TARGET_DIR DATASET table-path]
+use common.nu [ROOT CUDA_TARGET_DIR DATASET MCP_FIT table-path]
 use cuda.nu
 
 # Where sharded builds read/write their table files: the calculation's results
@@ -115,12 +115,14 @@ export def shard [
 #   # → calcs/tables/mcp-n120-r32/results/table-n120-mcp-s24-r32.rmcmcp
 export def mcp [
     grid: int                     # grid n of the base table and of the result
-    --fit: string = "datasets/LiF/mcp-s24-r32.rmcfit"  # fit parameters (`mcp_fit.py export`), relative to the repo root
+    --fit: string                 # fit parameters (`mcp_fit.py export`), relative to the repo root
+                                  # (default: the standard fit, datasets/LiF/mcp-s24-r32.rmcfit)
     --rank-table: int = 800       # rank in the base table's filename
-    --k-grid: int                 # electron momenta per axis in the solve (default: 8, or the
-                                  # whole grid if 8 does not divide it)
+    --k-grid: int                 # electron momenta per axis in the solve (default: the smallest
+                                  # divisor of the grid that is at least 8)
     --out: string                 # default: <results-or-datasets>/table-n{n}-<fit name>.rmcmcp
 ] {
+    let fit = ($fit | default $"datasets/LiF/($MCP_FIT).rmcfit")
     let base = (out-base)
     mkdir $base
     let out = ($out | default ($base | path join $"table-n($grid)-($fit | path parse | get stem).rmcmcp"))
@@ -191,20 +193,28 @@ export def reference [grid: int = 20] {
 
 # Promote a validated table from its run's results dir into datasets/LiF, where
 # `cpu run`/`gpu run` look for it (they hardcode the canonical table-path). The
-# source defaults to the results dir of the calculation tables.n<grid>.
+# source defaults to the results dir of the calculation tables.n<grid>, with
+# --mcp to that of tables.mcp-n<grid>-r32 (the standard MCP table).
 export def promote [
     grid: int
     --rank-table: int = 800
     --precision: string = "f32"
-    --from: string                # source dir (default calcs/tables/n<grid>/results)
+    --mcp                         # the standard MCP table of the grid, not the SVD table
+    --from: string                # source dir (default calcs/tables/n<grid>/results,
+                                  # with --mcp calcs/tables/mcp-n<grid>-r32/results)
     --force                       # overwrite an existing canonical table
 ] {
     let data_root = ($env.IRONMC_DATA_ROOT? | default ($ROOT | path expand))
-    let from = ($from | default ($data_root | path join calcs tables $"n($grid)" results))
-    let name = $"table-n($grid)-r($rank_table)-($precision).rmcvtab"
+    let calc = if $mcp { $"mcp-n($grid)-r32" } else { $"n($grid)" }
+    let from = ($from | default ($data_root | path join calcs tables $calc results))
+    let name = if $mcp {
+        $"table-n($grid)-($MCP_FIT).rmcmcp"
+    } else {
+        $"table-n($grid)-r($rank_table)-($precision).rmcvtab"
+    }
     let src = ($from | path join $name)
     if not ($src | path exists) {
-        error make {msg: $"no merged table at ($src) — run `tables merge-shards ($grid)` first"}
+        error make {msg: $"no table at ($src) — build it first \(`tables merge-shards ($grid)`, or `tables mcp ($grid)` with --mcp\)"}
     }
     let dest = ($DATASET | path join $name)
     if ($dest | path exists) and not $force {
@@ -217,5 +227,5 @@ export def promote [
 
 # List built table artifacts with sizes.
 export def list [] {
-    ls $DATASET | where name =~ '\.rmcvtab$' | select name size modified
+    ls $DATASET | where name =~ '\.(rmcvtab|rmcmcp)$' | select name size modified
 }

@@ -700,3 +700,15 @@ The branch is to compare MCP with the SVD tables in memory, step rate and system
 - Why slower: not investigated. The vertex is 9 % of a step, so at most 10 % could be gained; the MCP run reads two tables (long-range vertex, eigenvectors and energies still come from the 72 GiB base table).
 - Mean order differs by 0.43 ± 0.14 (3 standard errors); expected size for a vertex that differs by 2 %.
 - Consequence: MCP is worth it for the memory only, and that needs a base table without the SVD arrays. Then measure the step rate again.
+
+## MCP is the standard for CPU runs; MCP runs no longer read the SVD arrays (2026-12-21, branch `mcp-default`)
+
+Decision of the day: MCP at rank 32 (fit `mcp-s24-r32`) replaces the SVD tables as the short-range vertex.
+
+- `VertexTable::load_without_svd`: reads energies, eigenvectors and the long-range vertex from the table file and seeks past the two SVD payloads. The result is a table of rank 0 (short-range vertex exactly zero), so nothing else had to change. `run-cpu --mcp` and `mcp-table` use it. The metadata of an MCP run still records the rank of the table file (`load_head`), so existing MCP run dirs continue.
+- `ironmc cpu run <n>` uses `datasets/LiF/table-n<n>-mcp-s24-r32.rmcmcp` by default and stops with the build commands if that file is missing. `--svd` selects the SVD tables, `--mcp <file>` another factor file. A run dir keeps its representation: if `run-metadata.json` has no `mcp` entry the run continues as SVD, so no existing calculation needs a new flag. CPU dispersion sweeps go through the same command.
+- `ironmc tables promote <n> --mcp` copies the built table from `calcs/tables/mcp-n<n>-r32/results` to `datasets/LiF`; `tables list` shows MCP tables too. The fit name is one constant (`MCP_FIT` in `common.nu`).
+- `mcp-table`: the default subgrid of electron momenta is the smallest divisor of n that is at least 8 (was: the whole grid when 8 does not divide n, which is not feasible at n = 60 or 100; both get 10³ now). Unchanged for multiples of 8 and for 12.
+- Checks on 12³: an MCP run is bit-identical before and after (same E₀ to the last digit, same metadata), and a second leg into the old run dir is accepted; peak memory with the uncompressed table (756 MB) as base is 17 MB with MCP and 767 MB with `--svd`; the rebuilt MCP table is byte-identical; wrapper cases (no table → error, default → MCP, `--svd` → SVD, SVD dir continued without flag → SVD, `--svd` into an MCP dir → refused).
+- Not done: the GPU engine has no MCP path, so `gpu run` still uses the SVD tables. The table file must still be on disk. MCP tables exist only for n = 120. The bias at a non-zero external momentum is untested. The step rate at n = 120 without the SVD arrays in memory is not measured.
+

@@ -424,7 +424,10 @@ time because only the independence of chains is used.
   $R=32$ and $R=64$ are $-0.38\pm0.14$ and $-0.56\pm0.14$~meV from the
   uncompressed vertex, the SVD at $800$ is $-0.51\pm0.14$~meV, with $12.5$ and
   $6.2$ times less memory for MCP: below $1$~meV and equal to the SVD within
-  the error. \texttt{ironmc tables mcp <n>} builds the table on a production grid. Details in the
+  the error. At $n=120$ MCP equals the SVD within $0.33\pm0.22$~meV and is
+  $7\,\%$ slower. Since 2026-12-21 MCP at $R=32$ is the standard short-range
+  vertex of CPU runs (\texttt{--svd} selects the SVD tables), and such a run
+  does not read the SVD arrays. \texttt{ironmc tables mcp <n>} builds the table on a production grid. Details in the
   \texttt{performance} note.
 
 \term{Factor tables $u,v$} The SVD factors tabulated on the momentum grid,
