@@ -684,3 +684,19 @@ The branch is to compare MCP with the SVD tables in memory, step rate and system
 - Prepared: `tables.mcp-n120-r32` (the build) and `systematics.mcp.n120-{svd800,r32}` (one node each, production config) for the first real step rate and E₀ at n = 120.
 - Not done: a base table without the SVD arrays (an MCP run still loads the 72 GiB table), the GPU path.
 
+## MCP at n = 120 with a real table: same energy as SVD 800, 7 % slower (2026-12-21, cluster)
+
+`tables.mcp-n120-r32`, then `systematics.mcp.n120-svd800` and `systematics.mcp.n120-r32` (one zen3 node each, 128 chains, τ = 240, 1e8 steps per chain, one run each).
+
+- Table build: 196 s on one node (8800 q per second), 5.8 GiB, printed error against the direct Wannier vertex 0.0201, the same as on 16³.
+
+| vertex | E₀ [eV] | mean order | average sign | steps/s |
+|---|---|---|---|---|
+| SVD 800 | −0.37840 ± 0.00016 | 108.05 ± 0.10 | 0.9329 ± 0.0011 | 4.24e7 |
+| MCP R=32 | −0.37873 ± 0.00016 | 108.48 ± 0.10 | 0.9340 ± 0.0006 | 3.94e7 |
+
+- Energy: MCP − SVD = −0.33 ± 0.22 meV, 1.5 standard errors from zero, 3.0 below the 1 meV bar. It compares two compressed vertices; there is no uncompressed reference on this grid.
+- Step rate: MCP 7 % slower (325 s against 302 s), one run each; harness repetitions on this node type scattered by 2–5 %. No gain at production size. The range 1.05–1.2 that I had read off the harness was wrong.
+- Why slower: not investigated. The vertex is 9 % of a step, so at most 10 % could be gained; the MCP run reads two tables (long-range vertex, eigenvectors and energies still come from the 72 GiB base table).
+- Mean order differs by 0.43 ± 0.14 (3 standard errors); expected size for a vertex that differs by 2 %.
+- Consequence: MCP is worth it for the memory only, and that needs a base table without the SVD arrays. Then measure the step rate again.

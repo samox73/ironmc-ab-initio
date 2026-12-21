@@ -1,5 +1,5 @@
 title: '120³: MCP rank 32, one node'
-status: open
+status: closed
 question: 'Step rate and E0 with the MCP table of tables.mcp-n120-r32. Does the step rate hold up, and does E0 agree with the SVD run within 1 meV? Pair systematics.mcp.n120-svd800 / n120-r32: one zen3 node each, 128 chains, tau = 240, same config. Compare steps_per_sec (first real MCP table at production size) and E0.'
 run: ironmc cpu run 120 --mcp calcs/tables/mcp-n120-r32/results/table-n120-mcp-s24-r32.rmcmcp
 slurm:
@@ -8,6 +8,6 @@ blocked_by:
 - tables.mcp-n120-r32
 derived_from: null
 opened_at: 2026-12-21T13:03:36+01:00
-closed_at: null
-outcome: null
+closed_at: 2026-12-21T16:14:12+01:00
+outcome: E0 = -0.37873 ± 0.00016 eV, 3.94e7 steps/s. MCP - SVD = -0.33 ± 0.22 meV; MCP 7 % slower, 5.8 GiB against 72.1 GiB of tables. MCP becomes the standard.
 notes: []

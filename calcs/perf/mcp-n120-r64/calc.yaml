@@ -1,5 +1,5 @@
 title: 'MCP rank 64 against SVD 800 at 120³: memory and step rate'
-status: open
+status: closed
 question: Table bytes, cost of one short-range evaluation and predicted step-rate gain of MCP rank 64 on one zen3 node, 128 chains, n = 120, tau = 240. Synthetic MCP factors on the real table (examples/mcp_bench.rs); the laptop result at n = 50 is in the performance note.
 run: ironmc bench mcp 120 64
 slurm:
@@ -7,6 +7,6 @@ slurm:
 blocked_by: []
 derived_from: null
 opened_at: 2026-12-21T10:29:41+01:00
-closed_at: null
-outcome: null
+closed_at: 2026-12-21T16:14:12+01:00
+outcome: Memory 6.2 times less (11.54 GiB). Predicted gain 1.29 not trustworthy, see perf.mcp-n120-r32.
 notes: []

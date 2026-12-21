@@ -1,5 +1,5 @@
 title: '12³: SVD, 800 components'
-status: open
+status: closed
 question: 'E0 with the production SVD budget of 800 (44800 bytes per grid point). Part of the MCP bias test on the 12³ grid (128 chains, tau = 240, the production value): E0 of the four systematics.mcp.n12-* calculations is compared; the error of a representation is its E0 minus that of n12-full.'
 run: ironmc cpu run 12 --table datasets/LiF/mcp-accuracy-n12-r800-f32.rmcvtab
 slurm:
@@ -7,6 +7,6 @@ slurm:
 blocked_by: []
 derived_from: null
 opened_at: 2026-12-21T11:03:35+01:00
-closed_at: null
-outcome: null
+closed_at: 2026-12-21T16:14:12+01:00
+outcome: E0 = -0.17461 ± 0.00011 eV, -0.51 ± 0.14 meV against the uncompressed vertex; 7.6e7 steps/s.
 notes: []
