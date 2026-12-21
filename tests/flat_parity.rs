@@ -131,6 +131,7 @@ fn per_update_ratios_match_slotmap_engine() {
                 add.tau2,
                 q_vec,
                 branch,
+                &mut Vec::new(),
             );
             let p = diagram
                 .v(diagram.vertices.iter().position(|v| v.tau > add.tau1).unwrap() - 1)
@@ -152,7 +153,13 @@ fn per_update_ratios_match_slotmap_engine() {
         if a_flat >= 0.0 {
             let (left, right) = (remove.left, remove.right);
             let vertex = diagram.v(left);
-            let slot_ratio = slot_weight::remove_arc_ratio(&diagram, model.as_ref(), left, right);
+            let slot_ratio = slot_weight::remove_arc_ratio(
+                &diagram,
+                model.as_ref(),
+                left,
+                right,
+                &mut Vec::new(),
+            );
             let lambda = (model.phonon_energy(vertex.q, vertex.branch)
                 + model.electron_energy(diagram.incoming_momentum(left) - vertex.q)
                 - model.electron_energy(diagram.incoming_momentum(left)))
