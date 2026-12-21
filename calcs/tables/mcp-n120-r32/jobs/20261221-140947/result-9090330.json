@@ -1,0 +1,7 @@
+{
+  "table": "/gpfs/data/fs72870/samuel_soap/ironmc-ab-initio/calcs/tables/mcp-n120-r32/results/table-n120-mcp-s24-r32.rmcmcp",
+  "report": [
+    "wrote /gpfs/data/fs72870/samuel_soap/ironmc-ab-initio/calcs/tables/mcp-n120-r32/results/table-n120-mcp-s24-r32.rmcmcp in 196 s",
+    "relative error of the short-range vertex against the direct Wannier sum, 256 x 32 random momentum pairs: 0.0201"
+  ]
+}
