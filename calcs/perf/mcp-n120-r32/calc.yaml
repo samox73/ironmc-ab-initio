@@ -1,0 +1,12 @@
+title: 'MCP rank 32 against SVD 800 at 120³: memory and step rate'
+status: closed
+question: Table bytes, cost of one short-range evaluation and predicted step-rate gain of MCP rank 32 on one zen3 node, 128 chains, n = 120, tau = 240. Synthetic MCP factors on the real table (examples/mcp_bench.rs); the laptop result at n = 50 is in the performance note.
+run: ironmc bench mcp 120 32
+slurm:
+  devel: true
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-21T10:29:41+01:00
+closed_at: 2026-12-21T16:14:12+01:00
+outcome: 'Memory 12.5 times less (5.77 against 72.1 GiB). The predicted step-rate gain 1.22 was wrong: the real run (systematics.mcp.n120-r32) is 7 % slower. The harness does not predict the step rate on a full node.'
+notes: []

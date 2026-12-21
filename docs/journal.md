@@ -521,3 +521,182 @@ One zen3_0512_devel node, one job, n = 120, τ = 240, 128 chains, 128 rayon thre
 - Statistical efficiency, 1 / (error bar² × wall): factor 22.9. An error bar from one short run is uncertain by 15 to 20%, so this factor carries roughly ±40%; it agrees with the step ratio.
 - The energies agree (0.4σ).
 - Not included: the full-node fix for multi-rank jobs (factor 1.20, entry above), which is in the launch script, not in the binary.
+
+## MCP factor tables: cost and memory test harness (2026-12-18)
+
+Branch `mcp-compare`. Luo, Seshan, Le and Bernardi (arXiv:2611.36608) store the e-ph tensor as a momentum-conserving CP (MCP) decomposition of rank R instead of an SVD. Before fitting anything, a harness measures what such tables would cost in the engine.
+
+- `src/mcp.rs`: `McpTable`, two interleaved f32 tables, `(a, c)` per grid point and `(b, b̃)` per grid point and branch, and `short(k, k+q, q, ν)`, a scalar sum over R components in f64. Only `McpTable::synthetic` fills it: plane-wave factors on small lattice vectors, Hermitian by construction, with a chosen root-mean-square of the vertex. Tests: the kernel against the formula, Hermiticity, and the root-mean-square.
+- `examples/mcp_bench.rs`: prints the bytes of both table sets, the time per short-range evaluation at random points, and the step rate of two arms on the same trajectory (`mcp`: MCP + long-range; `both`: the same value plus a discarded SVD evaluation). `DROP_SVD=1` frees the SVD tables and reports the resident memory. The MCP estimate for delayed acceptance is built from the MCP vertex, not taken from the SVD table.
+- Nothing in the production path changed. There is no fit and no MCP table of LiF; the numbers from this harness say what a rank costs, not which rank is accurate enough.
+- A third arm, `real`, runs the unchanged engine on the real table in the same alternation. It is needed because the synthetic trajectory is not the real one: same mean order (87–99 against 92), but 0.22–0.27 vertex evaluations per step against 0.18, and no amplitude matches both. The gain is therefore computed for the real trajectory: T_new = T_real − e_real · (t_svd − t_mcp), with t_svd = (T_both − T_mcp)/e_synthetic measured in the engine and t_mcp = t_svd times the kernel cost ratio at random points.
+- Framework (`../ironmc`, `rmc-diagmc`): `SHOW_PROGRESS`, a static switch that hides the per-chain progress bars of `run_leg`. `mc_bench` and `mcp_bench` turn it off; the bars had overwritten result lines on a terminal.
+
+Result on the laptop (14 threads), n = 50 table, five repetitions, 1.1e6 steps per chain:
+
+| R | bytes per point | memory ratio | MCP kernel [ns] (SVD: 1990) | gain, 1 chain | gain, 14 chains |
+| --- | --- | --- | --- | --- | --- |
+| 8 | 896 | 50 | 499 | 1.108 | 1.125 |
+| 16 | 1 792 | 25 | 537 | 1.102 | 1.112 |
+| 32 | 3 584 | 12.5 | 691 | 1.090 | 1.101 |
+| 64 | 7 168 | 6.2 | 1057 | 1.063 | 1.070 |
+| 128 | 14 336 | 3.1 | 1677 | 1.021 | 1.024 |
+| free vertex | | | 0 | 1.15 | 1.17 |
+
+- Real engine: 4.00e5 steps/s (one chain, pinned), 2.68e6 (14 chains). One SVD evaluation in the engine: 1.8 µs with one chain, 4.1–4.4 µs with 14; 13 % and 14–15 % of the step.
+- Resident memory with the SVD tables freed (`DROP_SVD=1`): 0.25 GiB at R = 16, 0.88 GiB at R = 64, against 5.2 GiB of SVD tables.
+- Reading: about 10 % more steps for R ≤ 32, nothing at R = 128, memory down by 400/R. Both kernels are memory-bound (same time per byte read), so vectorising the MCP kernel would not help. Whether a rank in that range is accurate enough for E₀ is open; that needs the fit.
+
+## MCP accuracy on the 8³ grid (2026-12-18, branch `mcp-compare`)
+
+First accuracy numbers for MCP factors, on the 8³ grid where no interpolation is needed.
+
+- `examples/mcp_accuracy.rs dump` writes the short-range vertex g_S(k,q,ν) of the uncompressed tensor (every singular value kept, 8192 components) on the 8³ grid, as the sampler uses it (lowest conduction band, phonon branches).
+- `notebooks/mcp_fit.py` fits the form of `src/mcp.rs` to it: squared error over q ≠ 0, no weights; (b, b̃) solved exactly by least squares per q, (a, c) by L-BFGS from a random start. PyTorch comes from a throwaway `uv run --with torch` environment, not from `pyproject.toml`.
+- `examples/mcp_accuracy.rs eval` reads the factor files (`McpTable::load_raw`), and prints per vertex the Frobenius error, the E² error at Γ and E₀ from the sampler (τ = 60, the Δ_rank gate's config, one chain per thread). The Frobenius errors it computes equal the fit's own, which checks the file format and the kernel. The two reference tables are cached as `datasets/LiF/mcp-accuracy-n8-{full,r800}-f32.rmcvtab` (the uncompressed build takes 5 minutes).
+- `src/mcp.rs` gained `McpModel`, the `Model` with MCP short-range vertex; `mcp_bench` uses it too.
+- Factor files, the vertex dump and the logs are kept in `datasets/LiF/mcp-fits/` (gitignored).
+
+Result, 5e7 steps per chain, reference E₀ = −0.12284 ± 0.00010 eV:
+
+| vertex | bytes per point | Frobenius | ΔE² [meV] | ΔE₀ [meV] |
+| --- | --- | --- | --- | --- |
+| SVD 800 | 44 800 | 0.068 | +1.64 | +0.70 ± 0.15 |
+| MCP R=8, start 0 | 896 | 0.145 | −0.20 | +0.24 ± 0.15 |
+| MCP R=8, start 1 | 896 | 0.253 | −2.45 | −2.28 ± 0.15 |
+| MCP R=16, start 0 | 1 792 | 0.065 | −1.24 | −1.41 ± 0.16 |
+| MCP R=16, start 1 | 1 792 | 0.069 | −0.24 | −0.34 ± 0.15 |
+| MCP R=32, 250 iterations | 3 584 | 0.053 | −1.19 | −1.36 ± 0.14 |
+| MCP R=32, 800 iterations | 3 584 | 0.026 | −0.21 | −0.40 ± 0.15 |
+| MCP R=64, 300 iterations | 7 168 | 0.011 | +0.05 | −0.09 ± 0.15 |
+
+- The error goes to zero with R: zero within 0.15 meV at R = 64 (6.2 times less memory than SVD 800), 0.4 meV at R = 32 (12.5 times less).
+- Below R = 32 the energy error depends on the fit, not on its Frobenius error: two R = 16 fits differ by 1 meV, two R = 8 fits by 2.5 meV. A rank has to be certified per fit.
+- ΔE² follows ΔE₀ within 0.5 meV for the MCP fits, so it can screen fits before a sampler run.
+- By-product: the SVD budget of 800 against the truly uncompressed tensor (8192 components, not the 1600 reference) is +0.70 ± 0.15 meV at 8³. This is step A of `plans/open/vertex-compression.md` at 8³, and agrees with the quoted 1.0 ± 0.8 meV. The quoted number in the glossary was not changed.
+- Limits: best case for MCP (the contracted vertex fitted on the grid it is used on; the paper fits the orbital tensor); no interpolation to a finer grid; Γ only; one sampler run per fit; the R = 32 and R = 64 fits were still improving when stopped.
+
+## MCP factors for fine grids (2026-12-21, branch `mcp-compare`)
+
+Factors fitted on the 8³ grid exist only at its points. This entry is about factors that are defined on any grid, and their accuracy on 12³ and 16³.
+
+- `notebooks/mcp_fit.py` was rewritten; modes `fit`, `apply`, `check`. With `SHELLS=<s>` the electron factors are Fourier series in the orbital basis, a_γ(k) = Σ_i U_i(k) Σ_R exp(2πi k·R) α_γ(i,R) (same for c), with U the CBM eigenvector and R the lattice vectors with |R|² ≤ s·a²/4 (19, 55, 141, 249 vectors for s = 4, 8, 16, 24). Without `SHELLS` the factors are free, as before.
+- The phonon factors b, b̃ are not parametrised: for fixed a, c they are the exact least-squares solution per q. `apply` evaluates a, c on the grid of a vertex dump and solves b, b̃ there; `STRIDE=2` also solves them from every second k per axis.
+- Fit: the normal matrix for all q comes from FFT cross-correlations; the loss is the projected residual, its gradient is taken at fixed b (envelope theorem); L-BFGS; `START=<fit.npz>` continues a fit. The right-hand side and its gradient are Numba loops. 2.3 s per evaluation on 12³ at R = 32, 8 s at R = 64. `check` compares everything with a brute-force version on a 4³ grid.
+- `examples/mcp_accuracy.rs`: grid from `GRID_N` (default 8); `dump` also writes the eigenvector; progress lines on stderr with the time left, and the engine's bars with `PROGRESS=1`. A full sampler test takes 3 min per vertex at 12³ plus 1 min of loading. The uncompressed 12³ table builds in 10 min, the 16³ one in 20 min.
+
+Relative Frobenius error of g_S over q ≠ 0 (in brackets: b from the 8³ subgrid of k):
+
+| fitted on | R | lattice vectors | on 8³ | on 12³ | on 16³ |
+| --- | --- | --- | --- | --- | --- |
+| 8³ | 32 | 19 | 0.0258 | 0.0435 | 0.0437 (0.0444) |
+| 8³ | 32 | 55 | 0.0132 | 0.0389 | |
+| 8³ | 64 | 55 | 0.0064 | 0.0351 | |
+| 12³ | 32 | 19 | 0.0265 | 0.0420 | 0.0422 (0.0429) |
+| 12³ | 32 | 55 | 0.0207 | 0.0346 | 0.0349 (0.0358) |
+| 12³ | 32 | 141 | 0.0209 | 0.0254 | 0.0258 (0.0269) |
+| 12³ | 32 | 249 | 0.0158 | 0.0182 | 0.0191 (0.0202) |
+| 12³ | 64 | 55 | 0.0140 | 0.0288 | 0.0292 (0.0324) |
+| 12³ | 64 | 141 | 0.0173 | 0.0212 | 0.0217 (0.0239) |
+
+Sampler on 12³, 5e7 steps per chain, reference E₀ = −0.17380 ± 0.00020 eV:
+
+| vertex | bytes per point | Frobenius | ΔE² [meV] | ΔE₀ [meV] |
+| --- | --- | --- | --- | --- |
+| SVD 800 | 44 800 | 0.0724 | +0.74 | −0.19 ± 0.28 |
+| MCP R=32, fit 8³, 19 vectors | 3 584 | 0.0435 | −0.76 | −1.56 ± 0.28 |
+| MCP R=32, fit 8³, 55 vectors | 3 584 | 0.0389 | −0.86 | −1.64 ± 0.28 |
+| MCP R=32, fit 12³, 19 vectors | 3 584 | 0.0420 | −1.58 | −2.20 ± 0.29 |
+| MCP R=32, fit 12³, 55 vectors | 3 584 | 0.0346 | −0.11 | −0.73 ± 0.29 |
+| MCP R=32, fit 12³, 249 vectors | 3 584 | 0.0182 | −0.12 | −0.60 ± 0.28 |
+| MCP R=64, fit 12³, 141 vectors | 7 168 | 0.0212 | −0.15 | −0.39 ± 0.27 |
+
+- Smooth factors carry over: a fit on 12³ has the same error on 16³ within 5 %. b from 512 electron momenta costs 2–10 % in error.
+- The 8³ points are easier than the points in between, and a fit on 8³ overfits them. The 8³ accuracy numbers of 2026-12-18 are too optimistic for a fine grid.
+- On a fine grid the Fourier support limits the Frobenius error more than the rank.
+- Energy: the three 12³ fits with at least 55 vectors are 0.4–0.7 meV too low and cannot be told apart at ±0.28 meV. Halving the Frobenius error from 0.035 to 0.018 did not visibly move the energy. SVD 800 is zero within 0.3 meV.
+- ΔE² near zero does not certify a fit: ΔE₀ lies 0.2–0.8 meV below it.
+- Negative result: a loss weighted by 1/(ε(q) + ω_ν(q)) changed neither the fine-grid error nor ΔE²; removed.
+- Not done: a builder for a production grid, a fit on 16³, a longer sampler run to resolve the remaining 0.5 meV. Files in `datasets/LiF/mcp-fits/` (gitignored).
+
+## MCP in the production CPU run, and the cluster tests (2026-12-21, branch `mcp-compare`)
+
+The branch is to compare MCP with the SVD tables in memory, step rate and systematic error; the bar for the error of E₀ is 1 meV. The laptop statistics (±0.28 meV) do not settle the 0.4–0.6 meV seen on 12³, so the tests go to VSC-5.
+
+- `run-cpu --mcp <factors>`: the slotmap engine runs `McpModel` (MCP short-range vertex on the table's energies, long-range vertex and proposal). The model is chosen once at start-up behind the `Arc<dyn Model>` the engine already takes, so the SVD path is unchanged. `run-metadata.json` gains `mcp: {file, rank}` for such runs only; the existing metadata check then refuses to continue a run dir in the other representation. `run-flat` and `run-gpu` reject the option.
+- `ironmc cpu run` gained `--table <file>` (a table not named by grid and rank) and `--mcp <file>`; `ironmc bench mcp <grid> <rank>` wraps `examples/mcp_bench.rs` and returns its lines; a submission whose body is `bench mcp` prebuilds that example. `make upload-mcp` sends the two 12³ tables and the two factor files (0.9 GB, gitignored).
+- `mcp_bench`: the two counting legs run at most 10⁶ steps per chain (the shared counter is a contended cache line with 128 chains).
+- Calculations, all devel QoS: `systematics.mcp.n12-{full,svd800,r32,r64}` (128 chains, τ = 240, 2.5e7 steps per chain and start; the laptop tests were at τ = 60, a value copied from the rank gate) and `perf.mcp-n120-r{32,64}`. Steps and how to read the results: `plans/active/mcp-compare.md`.
+- Checked locally: short `run-cpu` runs with and without `--mcp`, the three refusals, `calc check` on the four configs, one job body with the job's environment variables, `calc start --dry-run`, `ironmc bench mcp 40 32`. Not checked: anything on the cluster.
+- Seen in the short local runs (14 chains, 12³, τ = 60, one run each, not a benchmark): 1.5e6 steps/s uncompressed, 4.8e6 with SVD 800, 6.0e6 with MCP R=32, 4.1e6 with MCP R=64.
+- Short local runs at τ = 240 (14 chains, 12³, 7e7 steps, one run each): 1.46e6 steps/s uncompressed, 3.48e6 with SVD 800, 4.12e6 with MCP R=32; error bar of E₀ 0.6–0.7 meV, the same per step as at τ = 60 (0.20 meV at 7e8 steps); mean order 50, sign 0.96.
+
+## MCP bias on 12³ at τ = 240: below 1 meV, equal to SVD 800 (2026-12-21, cluster)
+
+`calcs/systematics/mcp`, one zen3 node per run, 128 chains, τ = 240. Compressed runs: 3.2e9 steps, 34–42 s each. Reference: two legs of a full devel job each (−0.174182 ± 0.000112 and −0.174022 ± 0.000112 eV), 6.3e9 steps together.
+
+| vertex | bytes per point | E₀ [eV] | ΔE₀ against uncompressed [meV] | steps/s (node, one run) |
+| --- | --- | --- | --- | --- |
+| uncompressed | 458 752 | −0.174104 ± 0.000081 | | 5.8e6 |
+| SVD 800 | 44 800 | −0.174609 ± 0.000111 | −0.51 ± 0.14 | 7.6e7 |
+| MCP R=32, 249 vectors | 3 584 | −0.174486 ± 0.000111 | −0.38 ± 0.14 | 8.2e7 |
+| MCP R=64, 141 vectors | 7 168 | −0.174662 ± 0.000114 | −0.56 ± 0.14 | 9.3e7 |
+
+- Both MCP fits pass the 1 meV bar (4.5 and 3.2 standard errors below it).
+- MCP against SVD 800 directly (no reference involved): +0.12 ± 0.16 meV (R=32), −0.05 ± 0.16 meV (R=64).
+- All three compressed vertices are below the reference, mean −0.48 ± 0.10 meV. After the first reference leg (mean then −0.40 ± 0.13) a high reference was still possible; the second leg came out higher, so the shift is real.
+- By-product: SVD 800 against the truly uncompressed tensor is −0.51 ± 0.14 meV on 12³ at τ = 240; at 8³ and τ = 60 it was +0.70 ± 0.15 meV. Below 1 meV both times, opposite sign.
+- Step rates: single runs of 34–42 s; rank 64 faster than rank 32 cannot be the kernel, so the scatter is at least 15 %. MCP is not slower than SVD 800 on a table in the cache; no more can be said. The uncompressed vertex is 13 times slower than SVD 800, and half as fast per core as on the laptop (my estimate of 4 min per leg was wrong; the deadline stop worked).
+- Not run yet: `perf.mcp-n120-r{32,64}` (memory and step rate at n = 120).
+
+## MCP at n = 120 on the cluster: memory confirmed, step-rate gain not resolved (2026-12-21)
+
+`perf.mcp-n120-r32` and `-r64`: `mcp_bench` on one zen3 node, 128 chains, the production table, synthetic MCP factors, 5 repetitions.
+
+| | job R=32 | job R=64 |
+| --- | --- | --- |
+| SVD tables / MCP tables [GiB] | 72.1 / 5.77 | 72.1 / 11.54 |
+| kernel at random points, one thread: SVD / MCP [ns] | 1073 / 355 | 984 / 493 |
+| steps/s `real` | 3.95e7 ± 0.06e7 | 3.95e7 ± 0.08e7 |
+| steps/s `mcp` | 3.91e7 ± 0.20e7 | 3.69e7 ± 0.04e7 |
+| steps/s `both` | 2.87e7 ± 0.03e7 | 2.37e7 ± 0.03e7 |
+| step time added by the SVD evaluations (`both` − `mcp`) [ns] | 1194 | 1929 |
+| printed gain | 1.22 | 1.29 |
+
+- Memory: 12.5 and 6.2 times less, as computed.
+- The printed gains are not to be trusted. Both jobs add the same SVD evaluations (0.235 and 0.239 per step), but the added step time differs by a factor 1.6, and the larger rank shows the larger gain. The harness assumes that evaluation costs add; on a full node, limited by memory traffic, they do not (one SVD evaluation costs 5–8 times its single-thread time there). On the laptop (14 chains) the two ranks had given the same SVD cost, so the method held there.
+- The production profile gives 9 % of the step to the vertex evaluation, i.e. a gain of at most 1.10, but counts only time inside the evaluation. Honest range for rank 32 at n = 120: 1.05 to 1.2.
+- A direct number needs a real MCP table at n = 120, i.e. the table builder, which production needs anyway.
+- The comparison the branch was for, at rank 32: memory 12.5 times less; systematic error of E₀ −0.38 ± 0.14 meV (SVD 800: −0.51 ± 0.14 meV), inside the 1 meV bar; step rate not slower, gain unresolved between 5 and 20 %. Summary table in the performance note.
+
+## MCP table builder for production grids (2026-12-21, branch `mcp-compare`)
+
+`rmc-ab-initio mcp-table --table <base table> --fit <fit.rmcfit> --out <file>` (`McpTable::build` in `src/mcp.rs`, `ironmc tables mcp <n>`): the MCP factor table of a fit on the grid of a production table.
+
+- Electron factors: the Fourier series of the fit at every k, with the base table's eigenvectors.
+- Phonon factors: least squares per q on the 8³ subgrid of electron momenta (`--k-grid`), against the uncompressed short-range vertex. The target needs no SVD: it is the direct Wannier sum with the ket side contracted once per subgrid k (h_k, 143 MB for 512 k), so one q costs 512 × 24 sums over 725 lattice vectors and one 64 × 64 Cholesky solve.
+- Mode basis: the phonon eigenvectors are recomputed with the code of the table build; the long-range vertex is recomputed at every 251st q and compared with the base table's, and the build stops on a mismatch.
+- File format: 32-byte header (magic `RMCMCPT1`, grid, branches, rank), then the two factor arrays as f32 pairs; `McpTable::load` reads it with the parallel loader of the vertex tables and falls back to the raw Python format. The file grows in order of q as `<out>.partial`; a killed build continues when started again and refuses a partial file of another fit.
+- After the build the command prints the relative error against the direct vertex at 256 × 32 random momentum pairs, the only check possible on a grid without an uncompressed table.
+- `notebooks/mcp_fit.py export <fit.npz> <fit.rmcfit>` writes the parameters (`SmoothFit::load`). The rank-32 fit is tracked as `datasets/LiF/mcp-s24-r32.rmcfit` (1 MB; `*.rmcfit` is un-ignored there).
+- Checks (rank 32, 249 vectors): 12³ with all k reproduces the Python factors to 4e-8 (a, c) and 5e-7 (b, b̃) relative and the same Frobenius error 0.0182; 16³ with the 8³ subgrid gives 0.0202 as the Python route did; the printed check gives 0.0180 and 0.0201; a build killed at 88 % and restarted is bit-identical; a short `run-cpu --mcp` run reads the new format.
+- Speed on the laptop (14 threads, mostly efficiency cores): 650 q per second, i.e. 45 min for n = 120. The inner loop is compiled for AVX2 with runtime detection; that gained 15 %, so it is not the limit. Not timed on the cluster.
+- Prepared: `tables.mcp-n120-r32` (the build) and `systematics.mcp.n120-{svd800,r32}` (one node each, production config) for the first real step rate and E₀ at n = 120.
+- Not done: a base table without the SVD arrays (an MCP run still loads the 72 GiB table), the GPU path.
+
+## MCP at n = 120 with a real table: same energy as SVD 800, 7 % slower (2026-12-21, cluster)
+
+`tables.mcp-n120-r32`, then `systematics.mcp.n120-svd800` and `systematics.mcp.n120-r32` (one zen3 node each, 128 chains, τ = 240, 1e8 steps per chain, one run each).
+
+- Table build: 196 s on one node (8800 q per second), 5.8 GiB, printed error against the direct Wannier vertex 0.0201, the same as on 16³.
+
+| vertex | E₀ [eV] | mean order | average sign | steps/s |
+|---|---|---|---|---|
+| SVD 800 | −0.37840 ± 0.00016 | 108.05 ± 0.10 | 0.9329 ± 0.0011 | 4.24e7 |
+| MCP R=32 | −0.37873 ± 0.00016 | 108.48 ± 0.10 | 0.9340 ± 0.0006 | 3.94e7 |
+
+- Energy: MCP − SVD = −0.33 ± 0.22 meV, 1.5 standard errors from zero, 3.0 below the 1 meV bar. It compares two compressed vertices; there is no uncompressed reference on this grid.
+- Step rate: MCP 7 % slower (325 s against 302 s), one run each; harness repetitions on this node type scattered by 2–5 %. No gain at production size. The range 1.05–1.2 that I had read off the harness was wrong.
+- Why slower: not investigated. The vertex is 9 % of a step, so at most 10 % could be gained; the MCP run reads two tables (long-range vertex, eigenvectors and energies still come from the 72 GiB base table).
+- Mean order differs by 0.43 ± 0.14 (3 standard errors); expected size for a vertex that differs by 2 %.
+- Consequence: MCP is worth it for the memory only, and that needs a base table without the SVD arrays. Then measure the step rate again.

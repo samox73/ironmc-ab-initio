@@ -184,7 +184,7 @@ reference; this file only defines the words.
 
 \term{Geometric ergodicity, Markov-chain CLT} Geometric ergodicity: the chain's distance to its target distribution decays exponentially in the number of steps. With a finite $(2+\delta)$-th moment of the estimator it implies a central limit theorem, i.e.\ that a $1/\sqrt{\text{steps}}$ error bar exists. Not proven for DiagMC update sets; replaced in practice by blocking, $\hat R$ and independent chains.
 
-\term{Vertex-amplitude cache} In the CPU production engine every diagram vertex stores its amplitude $g$ (at the electron momentum leaving an emitting vertex, entering an absorbing one); an arc's factor is $g_{\mathrm{left}}\,g_{\mathrm{right}}^{*}$. A move then evaluates $g$ only for the vertices inside the changed time range. Same floating-point products as before, so trajectories are unchanged. Not to be confused with the tabulated vertex factors (\texttt{gpu-sampling} note, performance section).
+\term{Vertex-amplitude cache} In the CPU production engine every diagram vertex stores its amplitude $g$ (at the electron momentum leaving an emitting vertex, entering an absorbing one); an arc's factor is $g_{\mathrm{left}}\,g_{\mathrm{right}}^{*}$. A move then evaluates $g$ only for the vertices inside the changed time range. Same floating-point products as before, so trajectories are unchanged. Not to be confused with the tabulated vertex factors (\texttt{performance} note).
 
 \term{Delayed acceptance} Two-stage Metropolis test of the add and remove updates in the CPU production engine. Stage one accepts with $\min(1,\tilde r)$, where $\tilde r$ is the acceptance ratio with every arc's vertex pair replaced by the momentum-independent estimate $|g_{\nu}(\Gamma,\qv)|^{2}+\epsilon$; it needs no vertex evaluation. Survivors are accepted with $\min(1,r/\tilde r)$, $r$ being the true ratio. Exact for any positive estimate; a poor one only lowers the acceptance rate (\texttt{ab-initio-diagmc} note, convergence section).
 
@@ -408,6 +408,24 @@ time because only the independence of chains is used.
   singular values across all band pairs (production: $800$ of $1600$). A vertex
   evaluation is then a rank-$r$ contraction
   $g=\sum_{g}s_{g}u_{g}(\kv)v_{g}(\qv,\nu)+g^{\mathcal L}$.
+
+\term{MCP decomposition} Momentum-conserving CP (CANDECOMP/PARAFAC) decomposition
+  of the e--ph tensor (Luo, Seshan, Le, Bernardi, arXiv:2611.36608): a sum of $R$
+  products of three factors, one per leg (final electron at $\kv+\qv$, phonon at
+  $\qv$, initial electron at $\kv$), plus the Hermitian conjugate. Fitted by
+  gradient descent, not by a matrix factorisation. Our SVD form is the special case
+  in which the final-electron factor is fixed to the band eigenvector. On the
+  $8^{3}$ grid with free factors the error of $E_{0}$ is $0.4$~meV at $R=32$ and
+  zero within $0.15$~meV at $R=64$ ($0.7$~meV for the SVD at $800$), but those
+  points are easier than a fine grid. For any grid the electron factors are
+  short Fourier series in the orbital basis and the phonon factors are solved per
+  $\qv$ from the vertex. Fitted on $12^{3}$, such factors have the same error on
+  $16^{3}$. On $12^{3}$ at $\tau=240$~eV$^{-1}$ (cluster, 2026-12-21) the fits
+  $R=32$ and $R=64$ are $-0.38\pm0.14$ and $-0.56\pm0.14$~meV from the
+  uncompressed vertex, the SVD at $800$ is $-0.51\pm0.14$~meV, with $12.5$ and
+  $6.2$ times less memory for MCP: below $1$~meV and equal to the SVD within
+  the error. \texttt{ironmc tables mcp <n>} builds the table on a production grid. Details in the
+  \texttt{performance} note.
 
 \term{Factor tables $u,v$} The SVD factors tabulated on the momentum grid,
   stored $\kv$-major / $(\qv,\nu)$-major so one evaluation streams contiguous memory

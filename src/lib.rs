@@ -15,6 +15,7 @@ pub mod flat;
 #[cfg(feature = "gpu")]
 pub mod gpu;
 pub mod longrange;
+pub mod mcp;
 pub mod model;
 pub mod model_abinitio;
 pub mod reconstruct;

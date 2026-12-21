@@ -1,0 +1,24 @@
+{
+  "code": "db0f567f0-dirty+ironmc-8eb2d96d9",
+  "complete": false,
+  "leg": 1,
+  "out_dir": "/gpfs/data/fs72870/samuel_soap/ironmc-ab-initio/calcs/systematics/mcp/n12-full/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.17402224993547397,
+      "stderr": 0.00011189742098205906
+    },
+    "mean_order": {
+      "mean": 50.55724542079769,
+      "stderr": 0.07352681948888826
+    },
+    "sign": {
+      "mean": 0.9554872833571312,
+      "stderr": 0.0008199531669059702
+    },
+    "steps_done": 3076815360
+  },
+  "steps_done": 3076815360,
+  "steps_per_sec": 5717206.43180863,
+  "wall_secs": 538.167616772
+}

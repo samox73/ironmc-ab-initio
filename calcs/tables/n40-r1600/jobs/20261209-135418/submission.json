@@ -1,0 +1,11 @@
+{
+  "job_id": "9045009",
+  "submitted_at": "2026-12-09T13:54:19+01:00",
+  "commit": "b8ef5e8",
+  "dirty": true,
+  "config": null,
+  "config_sha256": null,
+  "body": "ironmc tables build 40 --rank 1600",
+  "points": null,
+  "after": null
+}

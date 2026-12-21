@@ -446,6 +446,12 @@ fn read_payload<T: StoredComplex>(file: &File, start: u64, len: u64) -> Result<V
     Ok(out)
 }
 
+/// [`read_payload`] for f32 pairs, for the other table files of this crate
+/// (`mcp.rs`): same parallel read and first-touch placement.
+pub(crate) fn read_complex_f32(file: &File, start: u64, len: u64) -> Result<Vec<Complex<f32>>> {
+    read_payload(file, start, len)
+}
+
 impl StoredComplex for Complex<f32> {
     fn from_f64(value: Cf) -> Self {
         Self::new(value.re as f32, value.im as f32)

@@ -1,0 +1,12 @@
+title: '12³ reference: uncompressed vertex'
+status: closed
+question: 'E0 with every singular value kept (8192 components), the reference. Part of the MCP bias test on the 12³ grid (128 chains, tau = 240, the production value): E0 of the four systematics.mcp.n12-* calculations is compared; the error of a representation is its E0 minus that of n12-full.'
+run: ironmc cpu run 12 --table datasets/LiF/mcp-accuracy-n12-full-f32.rmcvtab
+slurm:
+  devel: true
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-21T11:03:35+01:00
+closed_at: 2026-12-21T16:14:12+01:00
+outcome: 'Reference: E0 = -0.174104 ± 0.000081 eV on 12³ at τ = 240 (two legs, 6.3e9 steps); 5.8e6 steps/s, 13 times slower than SVD 800.'
+notes: []

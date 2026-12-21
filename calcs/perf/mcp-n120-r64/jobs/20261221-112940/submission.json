@@ -1,0 +1,11 @@
+{
+  "job_id": "9089832",
+  "submitted_at": "2026-12-21T11:29:40+01:00",
+  "commit": "8394ebb",
+  "dirty": true,
+  "config": null,
+  "config_sha256": null,
+  "body": "ironmc bench mcp 120 64",
+  "points": null,
+  "after": null
+}
