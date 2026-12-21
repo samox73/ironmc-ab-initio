@@ -1,0 +1,12 @@
+title: CPU step rate at 120³ τ240, MCP without the SVD arrays in memory
+status: open
+question: 'Step rate of one zen3 node at n = 120, tau = 240 with the standard MCP table, now that an MCP run no longer reads the SVD arrays (5.8 GiB of tables in memory instead of 78). References, same node type, config and steps: 3.94e7 steps/s for MCP with the SVD arrays loaded (systematics.mcp.n120-r32) and 4.24e7 for the SVD tables (systematics.mcp.n120-svd800), one run each. Is MCP still slower? Each start is one leg of 1e8 steps per chain with its own steps_per_sec in results/result-rank0-leg<i>.json; start it three times to see the scatter. Needs datasets/LiF/table-n120-mcp-s24-r32.rmcmcp (ironmc tables promote 120 --mcp).'
+run: ironmc cpu run 120
+slurm:
+  devel: true
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-21T17:06:51+01:00
+closed_at: null
+outcome: null
+notes: []
