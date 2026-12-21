@@ -755,7 +755,7 @@ fn load_slotmap_resume(
 /// `mcp-table`: build the MCP factor table of a fit on the grid of a base
 /// table (`McpTable::build`). `--table` is the table the run will use with
 /// `run-cpu --mcp`; `--k-grid m` solves the phonon factors on m³ electron
-/// momenta (default 8, or the whole grid if 8 does not divide it). A killed
+/// momenta (default: the smallest divisor of the grid that is at least 8). A killed
 /// build continues from `<out>.partial` when started again.
 fn mcp_table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     /// Electron momenta of the check after the build (0.3 core-seconds each).
@@ -771,10 +771,12 @@ fn mcp_table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         return Err(format!("unknown option {unknown}").into());
     }
     let fit = SmoothFit::load(&fit_path)?;
-    let base = VertexTable::load(&table_path)?;
+    // The build needs the base table's eigenvectors, phonon energies and
+    // long-range vertex only.
+    let base = VertexTable::load_without_svd(&table_path)?;
     let k_grid = match k_grid {
-        0 if base.grid_n.is_multiple_of(8) => 8,
-        0 => base.grid_n,
+        // The smallest divisor of the grid that is at least 8.
+        0 => (8.min(base.grid_n)..=base.grid_n).find(|m| base.grid_n.is_multiple_of(*m)).unwrap(),
         given => given,
     };
     let (epw, crystal, wigner, epmat) = load_vertex_inputs(&dataset)?;
@@ -802,6 +804,7 @@ fn mcp_table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
 /// `max_steps`/chain or until the deadline); legs accumulate via `merge`.
 /// `--mcp <factors>` replaces the table's SVD short-range vertex by MCP factors
 /// (`McpModel`); the choice is made once here and recorded in `run-metadata.json`.
+/// The SVD arrays of the table are then not read.
 fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     use rmc_ab_initio::dump::SlotmapCheckpoint;
 
@@ -838,7 +841,16 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         return Err(format!("unknown option {unknown}").into());
     }
 
-    let table = Arc::new(VertexTable::load(&table_path)?);
+    // An MCP run does not read the SVD arrays (72 GiB at n = 120). Its
+    // metadata still records the rank of the table file, which names the file.
+    let (table, svd_rank) = if mcp_path.is_some() {
+        (VertexTable::load_without_svd(&table_path)?, VertexTable::load_head(&table_path)?.s.len())
+    } else {
+        let table = VertexTable::load(&table_path)?;
+        let rank = table.s.len();
+        (table, rank)
+    };
+    let table = Arc::new(table);
     let mcp = match &mcp_path {
         Some(path) => Some(McpTable::load(path, table.grid_n, table.nmodes)?),
         None => None,
@@ -849,7 +861,7 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         "cpu-slotmap",
         &table_path,
         table.grid_n,
-        table.s.len(),
+        svd_rank,
         config.p_ext,
         mcp_path.as_deref().zip(mcp.as_ref().map(|mcp| mcp.rank)),
     )?;

@@ -3,6 +3,9 @@
 export const ROOT = (path self | path dirname --num-levels 3)
 export const DATASET = ($ROOT | path join datasets LiF)
 export const CONFIGS = ($ROOT | path join configs)
+# The standard MCP fit: datasets/LiF/<name>.rmcfit holds its parameters, and
+# table-n{n}-<name>.rmcmcp is its factor table on the n³ grid.
+export const MCP_FIT = "mcp-s24-r32"
 export const CALCS = ($ROOT | path join calcs)
 # Every gpu-cuda cargo invocation builds into its own target dir. Cargo keeps
 # ONE uplifted binary per target dir (target/release/rmc-ab-initio), so a

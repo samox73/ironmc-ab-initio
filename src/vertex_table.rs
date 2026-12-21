@@ -412,6 +412,20 @@ fn read_tab(reader: &mut BufReader<&File>) -> Result<Tab> {
     Ok(tab)
 }
 
+/// [`read_tab`] without the payload: seek past it and return an empty tab of
+/// the same precision.
+fn skip_tab(reader: &mut BufReader<&File>) -> Result<Tab> {
+    let (variant, len): (u32, u64) = bincode::deserialize_from(&mut *reader)?;
+    let (tab, size) = match variant {
+        0 => (Tab::F32(vec![]), 8),
+        1 => (Tab::F64(vec![]), 16),
+        _ => return Err("invalid vertex-table cache; rebuild the table".into()),
+    };
+    let skip = len.checked_mul(size).and_then(|bytes| i64::try_from(bytes).ok());
+    reader.seek_relative(skip.ok_or("invalid vertex-table cache; rebuild the table")?)?;
+    Ok(tab)
+}
+
 /// Read `len` elements stored at byte `start` of `file` straight into a
 /// `Vec`, in parallel chunks. bincode would decode them one element at a time
 /// on one thread (~0.6 GB/s; 130 s for the n=120 table). Each chunk is also
@@ -1005,15 +1019,22 @@ impl VertexTable {
 
     /// Read a table body exactly as bincode lays out the struct [`Self::save`]
     /// wrote — the fields in declaration order — except that the two tab
-    /// payloads are bulk-read by [`read_tab`].
-    fn read_body(reader: &mut BufReader<&File>) -> Result<Self> {
-        let VertexTableHead { grid_n, nbnd, nmodes, pair_offsets, s } =
+    /// payloads are bulk-read by [`read_tab`]. With `svd = false` the SVD
+    /// arrays are skipped and left empty (see [`Self::load_without_svd`]).
+    fn read_body(reader: &mut BufReader<&File>, svd: bool) -> Result<Self> {
+        let tab = if svd { read_tab } else { skip_tab };
+        let VertexTableHead { grid_n, nbnd, nmodes, mut pair_offsets, mut s } =
             bincode::deserialize_from(&mut *reader)?;
-        let wtab = read_tab(reader)?;
-        let bra_band = bincode::deserialize_from(&mut *reader)?;
-        let vtab = read_tab(reader)?;
+        let wtab = tab(reader)?;
+        let mut bra_band: Vec<u8> = bincode::deserialize_from(&mut *reader)?;
+        let vtab = tab(reader)?;
         let (cbm_evec, electron_ev, phonon_ev, long_ev, phfreq_cutoff_ev) =
             bincode::deserialize_from(&mut *reader)?;
+        if !svd {
+            // Zero components per band pair: a consistent table of rank 0.
+            (s, bra_band) = (vec![], vec![]);
+            pair_offsets.fill(0);
+        }
         Ok(Self {
             grid_n,
             nbnd,
@@ -1038,7 +1059,7 @@ impl VertexTable {
         if is_shard {
             return Err("this is a shard file — reassemble the table with `table-merge`".into());
         }
-        let table = Self::read_body(&mut reader)?;
+        let table = Self::read_body(&mut reader, true)?;
         if table.wtab.precision() != expected || table.vtab.precision() != expected {
             return Err(
                 "vertex-table cache precision flag does not match its payload; rebuild the table"
@@ -1046,6 +1067,22 @@ impl VertexTable {
             );
         }
         Ok(table)
+    }
+
+    /// The table without its SVD arrays, for a run whose short-range vertex
+    /// comes from elsewhere (`mcp.rs`): energies, eigenvectors and the
+    /// long-range vertex are read, the two tab payloads (nearly the whole
+    /// file) are skipped. The result is a table of rank 0, so
+    /// [`Self::short_indices`] is exactly zero and [`Self::full_indices`] is
+    /// the long-range vertex alone. The rank of the file is
+    /// `load_head(path)?.s.len()`.
+    pub fn load_without_svd(path: impl AsRef<Path>) -> Result<Self> {
+        let file = File::open(path)?;
+        let mut reader = BufReader::new(&file);
+        if read_cache_header(&mut reader)?.1 {
+            return Err("this is a shard file — reassemble the table with `table-merge`".into());
+        }
+        Self::read_body(&mut reader, false)
     }
 
     /// Read only a table's identity — grid and SVD spectrum — without the tab
@@ -1103,7 +1140,7 @@ impl VertexTable {
             return Err("not a shard file (full vertex table?)".into());
         }
         let meta: ShardMeta = bincode::deserialize_from(&mut reader)?;
-        let table = Self::read_body(&mut reader)?;
+        let table = Self::read_body(&mut reader, true)?;
         if table.wtab.precision() != expected || table.vtab.precision() != expected {
             return Err("shard precision flag does not match its payload; rebuild".into());
         }
@@ -1386,8 +1423,18 @@ mod tests {
                 .join(format!("rmc-vertex-table-{}-{precision:?}.rmcvtab", std::process::id()));
             table.save(&path).unwrap();
             let loaded = VertexTable::load(&path).unwrap();
+            let bare = VertexTable::load_without_svd(&path).unwrap();
             std::fs::remove_file(path).unwrap();
             assert_eq!(loaded, table);
+            // Everything but the SVD arrays, and a vertex that is the
+            // long-range part alone (the overlap of the 1-orbital CBM is 1).
+            assert_eq!(
+                (&bare.cbm_evec, &bare.electron_ev, &bare.phonon_ev, &bare.long_ev),
+                (&table.cbm_evec, &table.electron_ev, &table.phonon_ev, &table.long_ev)
+            );
+            assert_eq!((bare.s.len(), bare.wtab.len(), bare.vtab.len()), (0, 0, 0));
+            assert_eq!(bare.short_indices(0, 0, 0), Cf::new(0.0, 0.0));
+            assert_eq!(bare.full_indices(0, 0, 0), table.long_ev[0]);
         }
     }
 
