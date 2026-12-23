@@ -34,6 +34,9 @@ export def run [
     --svd                         # short-range vertex from the table's SVD arrays, not from MCP
     --lookup                      # tabulate g(k,q,ν) of the chosen vertex first and read from that
                                   # (same trajectory; 96·n⁶ bytes, so n ≤ 20 or so)
+    --vertex: string              # short-range vertex g(k,q,ν) from this file (path relative to the
+                                  # repo root; notebooks/shared_fit.py apply writes it); implies
+                                  # --lookup, needs --svd so that no MCP table is looked for
     --p-ext: list<float>          # external momentum in fractional coords, e.g. [0.5 0.0 0.5] = X;
                                   # must be a grid point. Overrides the config's p_ext and becomes
                                   # part of the run's config — resubmit legs with the same value
@@ -63,6 +66,9 @@ export def run [
     } else {
         $data_root | path join $out_dir
     }
+    if $vertex != null and not $svd {
+        error make {msg: "--vertex replaces the short-range vertex of the table: pass --svd with it"}
+    }
     if $svd and $mcp != null {
         error make {msg: "--svd and --mcp exclude each other"}
     }
@@ -80,7 +86,9 @@ export def run [
         error make {msg: $"no MCP table at ($mcp_file): build it \(`ironmc tables mcp ($grid)`, then `ironmc tables promote ($grid) --mcp`\), or pass --svd for the SVD tables"}
     }
     let mcp_args = if $mcp_file != null { [--mcp $mcp_file] } else { [] }
-    let lookup_args = if $lookup { [--lookup "true"] } else { [] }
+    let lookup_args = if $vertex != null {
+        [--vertex ($data_root | path join $vertex)]
+    } else if $lookup { [--lookup "true"] } else { [] }
     (cargo run --release -p rmc-ab-initio --
         run-cpu --table $table --config $config_path --rank $rank
         --p-ext ($p_ext | default [] | str join ",")

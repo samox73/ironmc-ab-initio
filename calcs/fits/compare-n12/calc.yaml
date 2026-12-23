@@ -1,0 +1,12 @@
+title: '12³: fitted SVD, fitted Tucker and MCP for the comparison'
+status: open
+question: 'Fits on 12³ with 249 lattice vectors for systematics.compare: SVD R = 32, 64, 128, Tucker phonon rank 12, 25, 49, MCP R = 16 with three seeds and R = 64, side by side on one node. Relative Frobenius error of each against the uncompressed vertex.'
+run: ironmc fits compare
+slurm:
+  time: "12:00:00"
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-23T19:36:45+01:00
+closed_at: null
+outcome: null
+notes: []

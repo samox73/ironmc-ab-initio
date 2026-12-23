@@ -426,6 +426,8 @@ fn write_run_metadata(
     p_ext: nalgebra::Vector3<f64>,
     // MCP factor file and rank, if the short-range vertex is MCP (`run-cpu --mcp`).
     mcp: Option<(&Path, usize)>,
+    // File with the short-range vertex itself (`run-cpu --vertex`).
+    vertex: Option<&Path>,
 ) -> BoxResult<()> {
     let mut metadata = serde_json::json!({
         "engine": engine,
@@ -442,6 +444,9 @@ fn write_run_metadata(
             "file": path.file_name().map(|name| name.to_string_lossy()),
             "rank": rank,
         });
+    }
+    if let Some(path) = vertex {
+        metadata["vertex"] = serde_json::json!(path.file_name().map(|name| name.to_string_lossy()));
     }
     let path = out_dir.join("run-metadata.json");
     if path.exists() {
@@ -676,6 +681,7 @@ fn run_flat_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         table.s.len(),
         config.p_ext,
         None,
+        None,
     )?;
     let model = Arc::new(AbInitioModel::new(table));
     let chain_offset = rank * config.chains;
@@ -818,6 +824,8 @@ fn mcp_table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
 /// `--lookup true` evaluates the chosen vertex once at every (k, q, ν) and runs
 /// on that array (`LookupModel`). Small grids only. The trajectory does not
 /// change, so it is not recorded in the metadata; the step rate does.
+/// `--vertex <file>` takes the short-range vertex from such an array on disk
+/// (`LookupModel::add_short`); the file name is recorded.
 fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     use rmc_ab_initio::dump::SlotmapCheckpoint;
 
@@ -850,14 +858,18 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     // MCP factors (`McpTable::load`) on the table's grid: they replace the
     // table's SVD short-range vertex, everything else stays the table's.
     let mcp_path = options.remove("--mcp").map(PathBuf::from);
-    let lookup: bool = take(&mut options, "--lookup", Some(false))?;
+    let vertex_path = options.remove("--vertex").map(PathBuf::from);
+    if vertex_path.is_some() && mcp_path.is_some() {
+        return Err("--vertex and --mcp exclude each other".into());
+    }
+    let lookup = take(&mut options, "--lookup", Some(false))? || vertex_path.is_some();
     if let Some(unknown) = options.keys().next() {
         return Err(format!("unknown option {unknown}").into());
     }
 
-    // An MCP run does not read the SVD arrays (72 GiB at n = 120). Its
+    // An MCP or --vertex run does not read the SVD arrays (72 GiB at n = 120). Its
     // metadata still records the rank of the table file, which names the file.
-    let (table, svd_rank) = if mcp_path.is_some() {
+    let (table, svd_rank) = if mcp_path.is_some() || vertex_path.is_some() {
         (VertexTable::load_without_svd(&table_path)?, VertexTable::load_head(&table_path)?.s.len())
     } else {
         let table = VertexTable::load(&table_path)?;
@@ -878,6 +890,7 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         svd_rank,
         config.p_ext,
         mcp_path.as_deref().zip(mcp.as_ref().map(|mcp| mcp.rank)),
+        vertex_path.as_deref(),
     )?;
     let model: Arc<dyn Model> = match mcp {
         Some(mcp) => Arc::new(McpModel::new(AbInitioModel::new(table.clone()), mcp)),
@@ -886,7 +899,10 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     let model = if lookup {
         let started = Instant::now();
         let max_bytes = env_table_max_bytes()?.unwrap_or(DEFAULT_MAX_BYTES);
-        let lookup = LookupModel::new(model, table, max_bytes)?;
+        let mut lookup = LookupModel::new(model, table, max_bytes)?;
+        if let Some(path) = &vertex_path {
+            lookup.add_short(path)?;
+        }
         log::info!("lookup vertex filled in {:.1} s", started.elapsed().as_secs_f64());
         Arc::new(lookup)
     } else {
@@ -1062,6 +1078,7 @@ fn run_gpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         table.grid_n,
         table.s.len(),
         config.p_ext,
+        None,
         None,
     )?;
     let model = Arc::new(AbInitioModel::new(table));

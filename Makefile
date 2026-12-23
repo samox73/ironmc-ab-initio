@@ -1,8 +1,9 @@
 # ironmc-ab-initio: cluster downloads, mounts, and builds.
 #
-#   make download     fetch the big outputs of calcs/ (*.h5, job logs) from VSC-5
+#   make download     fetch the big outputs of calcs/ (*.h5, *.npz, job logs) from VSC-5
 #   make upload-epw   send the EPW e-ph tensor (datasets/LiF/out/*.epmatwp) to VSC-5
 #   make upload-mcp   send the inputs of the MCP accuracy test on the 12³ grid to VSC-5
+#   make upload-compare  send the vertices of calcs/systematics/compare (12³ grid) to VSC-5
 #   make mount-vsc    sshfs-mount VSC-5's runs/ archive at ./runs-vsc (unmount-vsc to undo)
 #   make build-vsc    release build tuned for the VSC-5 zen3 nodes
 #
@@ -27,16 +28,16 @@ REPLICA            := recker@replica.mpi.univie.ac.at
 
 .DEFAULT_GOAL := download
 
-.PHONY: download upload-epw upload-mcp sync-replica mount-vsc unmount-vsc build-vsc
+.PHONY: download upload-epw upload-mcp upload-compare sync-replica mount-vsc unmount-vsc build-vsc
 
 # The gitignored outputs worth having locally: batches.h5 and the diagnostics
-# files (the notebooks' input) and the job logs. Dumps and checkpoints (*.bin)
+# files (the notebooks' input), the parameters of fits (*.npz) and the job logs. Dumps and checkpoints (*.bin)
 # stay on the cluster. Tracked files are never transferred here — they arrive
 # by `git pull` — so a download cannot disagree with git.
 download:
 	@let data = (ssh -S none -p $(VSC_PORT) $(VSC_HOST) printenv DATA | str trim)
 	if ($$data | is-empty) { error make { msg: "DATA is empty on $(VSC_HOST) — is it set?" } }
-	rsync -avP --prune-empty-dirs -e 'ssh -S none -p $(VSC_PORT)' "--include=*/" "--include=*.h5" "--include=*.out" "--exclude=*" $$"$(VSC_HOST):($$data)/ironmc-ab-initio/calcs" ./
+	rsync -avP --prune-empty-dirs -e 'ssh -S none -p $(VSC_PORT)' "--include=*/" "--include=*.h5" "--include=*.out" "--include=*.npz" "--exclude=*" $$"$(VSC_HOST):($$data)/ironmc-ab-initio/calcs" ./
 
 # The one input git does not carry and the cluster cannot rebuild cheaply: the
 # EPW e-ph tensor the vertex-table builds read (epwdata.fmt, crystal.fmt and
@@ -60,6 +61,18 @@ upload-mcp:
 	let dest = $$"($$data)/ironmc-ab-initio/datasets/LiF"
 	ssh -S none -p $(VSC_PORT) $(VSC_HOST) mkdir -p $$dest
 	rsync -avP --relative -e 'ssh -S none -p $(VSC_PORT)' ...("$(MCP_FILES)" | split row " " | each {|f| $$"datasets/LiF/./($$f)" }) $$"$(VSC_HOST):($$dest)/"
+
+# Vertices of calcs/systematics/compare on the 12³ grid (about 5 GB): tables of
+# the Tucker tensors (`notebooks/tucker.py`) and of the SVD budgets, fitted
+# vertices (`notebooks/shared_fit.py apply`), MCP fits, and the vertex dump that
+# `ironmc fits compare` reads. rsync sends only what is new.
+upload-compare:
+	@let data = (ssh -S none -p $(VSC_PORT) $(VSC_HOST) printenv DATA | str trim)
+	if ($$data | is-empty) { error make { msg: "DATA is empty on $(VSC_HOST) — is it set?" } }
+	let dest = $$"($$data)/ironmc-ab-initio/datasets/LiF"
+	let files = [tucker/*/table-n12-*.rmcvtab tucker/svd-n12-*.rmcvtab shared-fits/*-g12.bin mcp-fits/at12-fitn12-s24-*.bin mcp-fits/{g,evec,phonon}-n12.bin] | each {|p| glob $$"datasets/LiF/($$p)" } | flatten | path relative-to ("datasets/LiF" | path expand)
+	ssh -S none -p $(VSC_PORT) $(VSC_HOST) mkdir -p $$dest
+	rsync -avP --relative -e 'ssh -S none -p $(VSC_PORT)' ...($$files | each {|f| $$"datasets/LiF/./($$f)" }) $$"$(VSC_HOST):($$dest)/"
 
 sync-replica:
 	rsync -avP --exclude=/target/ --exclude=/mcforge/ ../ironmc/ $(REPLICA):~/ironmc/

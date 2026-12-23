@@ -1,0 +1,12 @@
+title: '12³ vertices of the comparison: raw Tucker and SVD tables, vertex dump'
+status: open
+question: 'Build on the cluster what systematics.compare and fits.compare-n12 read: 14 raw Tucker tables, SVD tables of budget 200, 400 and 1600 without the cap per pair, and the dump of the uncompressed vertex. The results are files in datasets/LiF/.'
+run: ironmc fits prepare
+slurm:
+  time: 01:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-23T20:20:13+01:00
+closed_at: null
+outcome: null
+notes: []

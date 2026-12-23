@@ -17,6 +17,7 @@
 
 use common.nu [ROOT DATASET run-results]
 export use tables.nu
+export use fits.nu
 export use ladder.nu
 export use gates.nu
 export use test.nu

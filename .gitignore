@@ -21,5 +21,6 @@ results/
 /calcs/**/*.rmcvtab*
 /calcs/**/*.rmcmcp
 /calcs/**/*.partial
+/calcs/**/*.npz
 __pycache__/
 /notes.md

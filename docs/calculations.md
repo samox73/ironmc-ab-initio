@@ -98,8 +98,9 @@ A submission from a checkout with uncommitted changes to tracked files is allowe
 
 Two make targets move what git ignores:
 
-- `make download` fetches `*.h5` and `*.out` under `calcs/` from the cluster. It never transfers a tracked file.
+- `make download` fetches `*.h5`, `*.npz` and `*.out` under `calcs/` from the cluster. It never transfers a tracked file.
 - `make upload-epw` sends `datasets/LiF/out/*.epmatwp` to the cluster, the one input the table builds need that git does not carry.
+- `make upload-compare` sends the 12³ vertices of `calcs/systematics/compare` (tables and fitted vertices, all gitignored) and the vertex dump that `ironmc fits compare` reads. That command needs a Python environment on the cluster at `$DATA/fit-env` with torch, numpy and numba.
 
 ## `runs/`
 

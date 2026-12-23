@@ -1,0 +1,12 @@
+title: '12³: raw Tucker, electron rank 31, phonon rank 31'
+status: open
+question: Error of E0 of this vertex on 12³ against the uncompressed one (systematics.compare.n12-full); same number of steps, one leg of the full devel time.
+run: ironmc cpu run 12 --svd --lookup --table datasets/LiF/tucker/e31-p31/table-n12-r496-cap31-f32.rmcvtab
+slurm:
+  devel: true
+blocked_by: []
+derived_from: systematics.compare.n12-full
+opened_at: 2026-12-23T18:59:22+01:00
+closed_at: null
+outcome: null
+notes: []

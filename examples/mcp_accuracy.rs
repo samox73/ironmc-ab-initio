@@ -1,7 +1,7 @@
 //! Accuracy of fitted MCP factors against the uncompressed short-range vertex
 //! (every singular value kept) and next to the production SVD budget of 800.
 //!
-//!   cargo run --release --example mcp_accuracy -- dump <g.bin> [<evec.bin>]
+//!   cargo run --release --example mcp_accuracy -- dump <g.bin> [<evec.bin> [<phonon.bin>]]
 //!   uv run … notebooks/mcp_fit.py fit|apply …                      (see that file)
 //!   cargo run --release --example mcp_accuracy -- eval <steps per chain> <factors.bin | table.rmcvtab>…
 //!
@@ -12,7 +12,8 @@
 //!
 //! `dump` writes g_S(k,q,ν) in eV as little-endian complex f64, `[k][q][ν]`,
 //! and with a second path the CBM eigenvector U(k), `[k][orbital]`, that the
-//! table contracted it with.
+//! table contracted it with. A third path gets the phonon eigenvectors with the
+//! zero-point amplitude, E_νa(q), `[q][ν][displacement]` (`shared_fit.py`).
 //! `eval` prints, per vertex: the relative Frobenius error of g_S over q ≠ 0,
 //! the error of the second-order energy E² at Γ, and the ground-state energy
 //! E₀ from the sampler (config of `dmc_nsv_convergence.rs`, the Δ_rank gate).
@@ -29,8 +30,10 @@ use num_complex::Complex64;
 use rayon::prelude::*;
 use rmc_ab_initio::eph_svd::{DEFAULT_TOL, EphSvd, MAX_RANK};
 use rmc_ab_initio::epw::{Crystal, EpmatWp, EpwData, Wigner};
+use rmc_ab_initio::longrange::quantized_eigenvectors;
 use rmc_ab_initio::mcp::{McpModel, McpTable};
 use rmc_ab_initio::model_abinitio::AbInitioModel;
+use rmc_ab_initio::reconstruct::interpolate_d_polar;
 use rmc_ab_initio::vertex_table::{
     DEFAULT_MAX_BYTES, DEFAULT_PHFREQ_CUTOFF_EV, TablePrecision, VertexTable,
 };
@@ -117,7 +120,7 @@ fn main() -> Result<()> {
     rmc_diagmc::SHOW_PROGRESS
         .store(std::env::var_os("PROGRESS").is_some(), std::sync::atomic::Ordering::Relaxed);
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let usage = "usage: mcp_accuracy dump <g.bin> [<evec.bin>] | eval <steps per chain> <factors.bin | table.rmcvtab>...";
+    let usage = "usage: mcp_accuracy dump <g.bin> [<evec.bin> [<phonon.bin>]] | eval <steps per chain> <factors.bin | table.rmcvtab>...";
     match args.first().map(String::as_str) {
         Some("dump") => {
             let (full, _) = tables(false)?;
@@ -128,6 +131,19 @@ fn main() -> Result<()> {
             std::fs::write(args.get(1).ok_or(usage)?, bytes(&g))?;
             if let Some(path) = args.get(2) {
                 std::fs::write(path, bytes(&full.cbm_evec))?;
+            }
+            if let Some(path) = args.get(3) {
+                let epw = EpwData::read(lif("epwdata.fmt"))?;
+                let crystal = Crystal::read(lif("crystal.fmt"))?;
+                let wigner = Wigner::read(lif("wigner.fmt"))?;
+                let evec: Vec<Complex64> = (0..full.len())
+                    .into_par_iter()
+                    .flat_map_iter(|q| {
+                        let phonons = interpolate_d_polar(&epw, &crystal, &wigner, full.point(q));
+                        quantized_eigenvectors(&crystal, &phonons, full.phfreq_cutoff_ev)
+                    })
+                    .collect();
+                std::fs::write(path, bytes(&evec))?;
             }
             println!(
                 "wrote g_S on the {}^3 grid, {} branches, {} values",

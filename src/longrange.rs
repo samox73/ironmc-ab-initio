@@ -105,7 +105,7 @@ pub fn g_long_branch(
     project_cartesian_branches(cry, &phonons, &g_long_cart(cry, epw, q), phfreq_cutoff_ev)
 }
 
-pub(crate) fn quantized_eigenvectors(
+pub fn quantized_eigenvectors(
     cry: &Crystal,
     phonons: &Phonons,
     phfreq_cutoff_ev: f64,

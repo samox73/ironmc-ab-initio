@@ -4,6 +4,9 @@
 //! as the compressed vertices it is compared with. The array has nmodes·n⁶
 //! entries: 0.27 GiB at n = 12, 5.7 at 20, 366 at 40. The values are kept in
 //! f64, so a run is bit-identical to one on the wrapped model.
+//!
+//! The short-range part can also come from a file ([`LookupModel::add_short`]),
+//! so a fitted vertex can be tested in the sampler before it has a kernel.
 
 use crate::vertex_table::VertexTable;
 use nalgebra::Vector3;
@@ -11,6 +14,7 @@ use num_complex::Complex64;
 use rand::Rng;
 use rayon::prelude::*;
 use rmc_diagmc::Model;
+use std::path::Path;
 use std::sync::Arc;
 
 pub struct LookupModel {
@@ -19,6 +23,8 @@ pub struct LookupModel {
     table: Arc<VertexTable>,
     /// `[k][q][ν]`, short- and long-range part, in eV.
     g: Vec<Complex64>,
+    /// |g(Γ, q, ν)|² plus a floor, as in `AbInitioModel`.
+    g2_estimate: Vec<f64>,
 }
 
 impl LookupModel {
@@ -42,11 +48,48 @@ impl LookupModel {
             ));
         }
         let points: Vec<_> = (0..len).map(|i| table.point(i)).collect();
-        let g = (0..len * len * nm)
+        let g: Vec<_> = (0..len * len * nm)
             .into_par_iter()
             .map(|i| inner.vertex(points[i / (len * nm)], points[i / nm % len], i % nm))
             .collect();
-        Ok(Self { inner, table, g })
+        let g2_estimate = Self::estimate(&g[..len * nm]);
+        Ok(Self { inner, table, g, g2_estimate })
+    }
+
+    /// The delayed-acceptance estimate of `AbInitioModel`, from the row k = Γ.
+    fn estimate(gamma: &[Complex64]) -> Vec<f64> {
+        let floor = 1.0e-3 * gamma.iter().map(|g| g.norm_sqr()).sum::<f64>() / gamma.len() as f64;
+        gamma.iter().map(|g| g.norm_sqr() + floor).collect()
+    }
+
+    /// Add the short-range vertex stored in `path`: little-endian complex f64 in
+    /// eV, `[k][q][ν]`, the format of `mcp_accuracy dump` and `shared_fit.py
+    /// apply`. The wrapped model then has to be the long-range part alone (a
+    /// table from `VertexTable::load_without_svd`).
+    pub fn add_short(&mut self, path: &Path) -> Result<(), String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if bytes.len() != self.g.len() * size_of::<Complex64>() {
+            return Err(format!(
+                "{} is not a vertex on the {}^3 grid: {} bytes, expected {}",
+                path.display(),
+                self.table.grid_n,
+                bytes.len(),
+                self.g.len() * size_of::<Complex64>()
+            ));
+        }
+        let (table, nm) = (&self.table, self.table.nmodes);
+        let part = |b: &[u8]| f64::from_le_bytes(b.try_into().unwrap());
+        self.g.par_iter_mut().zip(bytes.par_chunks_exact(16)).enumerate().for_each(|(i, (g, b))| {
+            // Modes below the cutoff must have a zero vertex (`Model::phonon_frequency_cutoff`).
+            if table.phonon_ev[i % (table.len() * nm)] > table.phfreq_cutoff_ev {
+                *g += Complex64::new(part(&b[..8]), part(&b[8..]));
+            }
+        });
+        if !self.g.par_iter().all(|g| g.is_finite()) {
+            return Err(format!("{} holds values that are not finite", path.display()));
+        }
+        self.g2_estimate = Self::estimate(&self.g[..self.table.len() * nm]);
+        Ok(())
     }
 }
 
@@ -81,7 +124,8 @@ impl Model for LookupModel {
         self.inner.phonon_frequency_cutoff()
     }
     fn arc_weight_estimate(&self, q: Vector3<f64>, nu: usize) -> Option<f64> {
-        self.inner.arc_weight_estimate(q, nu)
+        let q = self.table.index_of(q).expect("q off grid");
+        Some(self.g2_estimate[q * self.table.nmodes + nu])
     }
 }
 
@@ -118,9 +162,35 @@ mod tests {
                 for nu in 0..nmodes {
                     let (k, q) = (table.point(k), table.point(q));
                     assert_eq!(lookup.vertex(k, q, nu), inner.vertex(k, q, nu));
+                    assert_eq!(lookup.arc_weight_estimate(q, nu), inner.arc_weight_estimate(q, nu));
                 }
             }
         }
+
+        // The short part from a file on top of the long-range part alone.
+        let long_only = Arc::new(VertexTable {
+            pair_offsets: vec![0, 0],
+            s: vec![],
+            wtab: Tab::F64(vec![]),
+            bra_band: vec![],
+            vtab: Tab::F64(vec![]),
+            ..(*table).clone()
+        });
+        let short: Vec<u8> = (0..nk * nk * nmodes)
+            .map(|i| table.short_indices(i / (nk * nmodes), i / nmodes % nk, i % nmodes))
+            .flat_map(|g| [g.re.to_le_bytes(), g.im.to_le_bytes()].concat())
+            .collect();
+        let path = std::env::temp_dir().join(format!("lookup-short-{}.bin", std::process::id()));
+        std::fs::write(&path, &short).unwrap();
+        let long: Arc<dyn Model> = Arc::new(AbInitioModel::new(long_only.clone()));
+        let mut from_file = LookupModel::new(long, long_only, u64::MAX).unwrap();
+        from_file.add_short(&path).unwrap();
+        for (new, old) in from_file.g.iter().zip(&lookup.g) {
+            assert!((new - old).norm() < 1e-12, "{new} {old}");
+        }
+        std::fs::write(&path, &short[16..]).unwrap();
+        assert!(from_file.add_short(&path).is_err());
+        std::fs::remove_file(&path).unwrap();
         let bytes = (nk * nk * nmodes * 16) as u64;
         assert!(LookupModel::new(inner, table, bytes - 1).is_err());
     }
