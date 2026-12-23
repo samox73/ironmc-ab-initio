@@ -1,0 +1,15 @@
+{
+  "job_id": "9044997",
+  "submitted_at": "2026-12-09T13:53:55+01:00",
+  "commit": "b8ef5e8",
+  "dirty": true,
+  "config": "config.yaml",
+  "config_sha256": "8feeb56e4dccd962058b5ecb0385f1a7c2307f8dfdca478f08a5887208cef659",
+  "body": "ironmc dispersion point 120 --cpu",
+  "points": [
+    "l3",
+    "x2",
+    "l2"
+  ],
+  "after": "9044996"
+}
