@@ -4,7 +4,7 @@
 //! [`EphSvd::compress_global`]. The `rank_cap` arguments below are per-pair caps
 //! retained only for cheap sweeps of an already-built table.
 
-use crate::eph_svd::EphSvd;
+use crate::eph_svd::{EphSvd, MAX_RANK};
 use crate::epw::{Crystal, EpwData, Wigner};
 use crate::longrange::{g_long_cart, project_cartesian_branches, quantized_eigenvectors};
 use crate::reconstruct::{RY_TO_EV, RY_TO_THZ, interpolate_d_polar, interpolate_h, phase};
@@ -174,8 +174,9 @@ impl Tab {
 }
 
 /// Shard metadata: which balanced slab of the `grid_n³` grid this file holds,
-/// plus the build parameters (SVD budget, precision) so the resume check can
-/// reject a stale shard from a different build, not only a different slab.
+/// plus the build parameters (SVD budget and per-pair cap, precision, source
+/// tensor) so the resume check can reject a stale shard from a different build,
+/// not only a different slab.
 /// Written ahead of the slab table so a resume check can read it cheaply.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ShardMeta {
@@ -186,6 +187,11 @@ pub struct ShardMeta {
     pub hi: usize,
     pub total_rank: usize,
     pub precision: TablePrecision,
+    // The two fields below came later. They stay last: in an older shard they
+    // are read from the table's grid and band count and match no real build.
+    pub max_rank: usize,
+    /// [`crate::epw::EpmatWp::fingerprint`] of the source tensor.
+    pub tensor: u64,
 }
 
 fn write_cache_header(
@@ -592,8 +598,16 @@ fn gpu_fill_dispatch(
 }
 
 impl VertexTable {
-    pub fn cache_filename(grid_n: usize, total_rank: usize, precision: TablePrecision) -> String {
-        format!("table-n{grid_n}-r{total_rank}-{:?}.rmcvtab", precision).to_lowercase()
+    /// A per-pair cap other than the production one is part of the name
+    /// (`-cap617`), so such a table cannot overwrite a production table.
+    pub fn cache_filename(
+        grid_n: usize,
+        total_rank: usize,
+        max_rank: usize,
+        precision: TablePrecision,
+    ) -> String {
+        let cap = if max_rank == MAX_RANK { String::new() } else { format!("-cap{max_rank}") };
+        format!("table-n{grid_n}-r{total_rank}{cap}-{precision:?}.rmcvtab").to_lowercase()
     }
 
     pub fn estimated_bytes(
@@ -1177,7 +1191,8 @@ impl VertexTable {
         let bra_band = head.bra_band.clone();
         let phfreq_cutoff_ev = head.phfreq_cutoff_ev;
         let precision = head.precision();
-        let expected_rank = head_meta.total_rank;
+        let build = |meta: &ShardMeta| (meta.total_rank, meta.max_rank, meta.tensor);
+        let expected_build = build(head_meta);
         let mut cursor = 0;
         for (i, (meta, table)) in shards.iter().enumerate() {
             let lo = i * nk / expected_shards;
@@ -1192,8 +1207,11 @@ impl VertexTable {
                     "shards are not the complete contiguous balanced partition of one build".into(),
                 );
             }
-            if meta.total_rank != expected_rank || meta.precision != precision {
-                return Err("shards disagree on SVD budget/precision; not from one build".into());
+            if build(meta) != expected_build || meta.precision != precision {
+                return Err(
+                    "shards disagree on SVD budget/cap, tensor or precision; not from one build"
+                        .into(),
+                );
             }
             cursor = meta.hi;
             if table.grid_n != grid_n
@@ -1609,6 +1627,8 @@ mod tests {
                     hi,
                     total_rank: 3,
                     precision,
+                    max_rank: MAX_RANK,
+                    tensor: 1,
                 };
                 (meta, table)
             })
@@ -1639,6 +1659,15 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         assert_eq!(meta, shards[1].0);
         assert_eq!(reloaded, shards[1].1);
+
+        // Same slabs, but one shard was built from another tensor or with another cap.
+        for change in
+            [|meta: &mut ShardMeta| meta.tensor = 2, |meta: &mut ShardMeta| meta.max_rank = 617]
+        {
+            let mut mixed = shards.clone();
+            change(&mut mixed[1].0);
+            assert!(VertexTable::merge_shards(mixed).is_err());
+        }
 
         // Shuffled input order must still reassemble the same table (merge sorts).
         let mut shuffled = shards;
@@ -1683,6 +1712,8 @@ mod tests {
                     hi,
                     total_rank: 3,
                     precision: TablePrecision::F64,
+                    max_rank: MAX_RANK,
+                    tensor: 1,
                 };
                 (meta, table)
             })

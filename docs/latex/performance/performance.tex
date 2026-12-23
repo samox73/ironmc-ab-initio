@@ -306,4 +306,162 @@ Decision: the short-range vertex of CPU runs is MCP from now on. \texttt{ironmc 
 \paragraph{Open.}
 (i) The bias against the uncompressed vertex is settled for $12^{3}$ and $\Gamma$ only (below $1$~meV, equal to the SVD within $0.16$~meV); at $n=120$ and $\Gamma$ MCP equals the SVD within $0.33\pm0.22$~meV. A non-zero external momentum is untested, and CPU dispersion sweeps now use MCP by default. (ii) The step rate at $n=120$ should be measured again now that an MCP run no longer holds the SVD arrays (it was $7\,\%$ lower with them in memory). The MCP tables for the other production grids are not built yet, and a base file without the SVD arrays (so that the $72$~GiB file can leave the disk) does not exist. (iii) The energy difference at $n=120$ has an error of $0.22$~meV from one run each; a second leg of both runs brings it to $0.16$~meV. (iv) The GPU kernel has no MCP path. (v) Larger support and rank together ($N_{R}=249$ at $R=64$) and a fit on $16^{3}$: at $N_{R}=249$ a factor has $996$ parameters per component against $1728$ grid points on $12^{3}$, so a larger support needs a finer fit grid.
 
+\section{Tucker next to SVD and MCP: what a comparison needs}
+\label{sec:tucker}
+
+Status 2026-12-23: nothing is implemented and nothing is measured. This section records how a Tucker decomposition would enter the engine and which parts of a comparison need code here.
+
+\paragraph{The tensor.}
+EPW writes the short-range Wannier tensor $g(R_{e},R_{p},a,n,m)$ to \texttt{out/LiF.epmatwp}: raw little-endian complex f64 without record markers, Fortran order $(n,m,R_{e},a,R_{p})$ with the first index fastest, sizes $4\times4\times617\times6\times725$ ($655$~MiB). $R_{e}$ and $R_{p}$ are the electron and phonon lattice vectors, $a$ the atomic displacement, $n,m$ the Wannier orbitals of the final and initial electron. The sizes, the lattice vectors and their Wigner--Seitz degeneracies are in \texttt{epwdata.fmt}, \texttt{crystal.fmt} and \texttt{wigner.fmt}. The polar long-range part is not in this tensor (EPW removes it before the Wannier transform, \texttt{lpolar}); it is added analytically as $\glong$.
+
+\paragraph{Displacement is not branch.}
+The index $a$ (atom and Cartesian direction, $6$ values) spans the same space as the phonon branch $\nu$, but the two are different bases. The branch vertex is $g(\qv,\nu)=\sum_{a}E_{\nu a}(\qv)\,g(\qv,a)$ with $E_{\nu a}(\qv)=e_{\nu a}(\qv)/\sqrt{2\,\omega_{\nu}(\qv)\,M_{a}}$, where $e$ is the eigenvector of the dynamical matrix, $\omega_{\nu}(\qv)$ the phonon frequency and $M_{a}$ the mass of the atom of $a$. Two consequences for a compression in the Wannier basis. First, $E$ depends on $\qv$, and the tensor has no $\qv$ (it has $R_{p}$), so a branch cannot be an axis of it; a factor or a score on the $a$ leg refers to displacements, not to branches such as LO. Second, $E$ is not unitary because of $1/\sqrt{2\omega M}$, so a Frobenius error measured in the displacement basis is not the Frobenius error of the branch vertex.
+
+\paragraph{The representation.}
+Group the indices into three legs: $R_{e}$, the phonon index $P=(R_{p},a)$ and the orbital pair $p=(n,m)$. A Tucker decomposition with ranks $r_{e},r_{p},r_{b}$ is
+\begin{equation}
+  g(R_{e},P,p)\approx\sum_{\alpha=1}^{r_{e}}\sum_{\beta=1}^{r_{p}}\sum_{c=1}^{r_{b}}C_{\alpha\beta c}\,A_{R_{e}\alpha}\,B_{P\beta}\,D_{pc},
+  \label{eq:tucker}
+\end{equation}
+with one factor matrix per leg ($A$, $B$, $D$) and a dense core $C$. Other groupings (five legs, or $m$ joined to $R_{e}$) are possible; the argument below does not depend on the choice.
+
+\paragraph{Evaluation.}
+The Fourier sums act on the factor matrices only, so they can be tabulated on the momentum grid as for the SVD: $u_{\alpha}(\kv)$ from the columns of $A$, $v_{\beta}(\qv,\nu)$ from the columns of $B$ contracted with the phonon eigenvector of branch $\nu$, and $w_{c}(\kv,\qv)=\sum_{nm}U^{*}_{n}(\kv+\qv)\,U_{m}(\kv)\,D_{(nm)c}$ with $U$ the eigenvector of the conduction band. Then
+\begin{equation}
+  g^{\mathcal S}(\kv,\qv,\nu)=\sum_{\alpha\beta c}C_{\alpha\beta c}\,u_{\alpha}(\kv)\,v_{\beta}(\qv,\nu)\,w_{c}(\kv,\qv).
+  \label{eq:tucker-eval}
+\end{equation}
+The core is not diagonal, so one evaluation summed directly costs $r_{e}r_{p}r_{b}$ terms (\eqref{eq:tucker-pre} below avoids this). The SVD tables cost $r=800$ terms and MCP at $R=32$ costs $2R=64$.
+
+\paragraph{Relation to the SVD tables.}
+For a matrix, Tucker and SVD are the same thing: a two-leg core can be diagonalised. The SVD tables are therefore the Tucker form of each orbital pair separately. What \eqref{eq:tucker} adds is that all pairs share $A$ and $B$. The price is the dense core: the slice of the approximation for one pair has rank at most $\min(r_{e},r_{p})$, so by the Eckart--Young theorem it cannot have a smaller Frobenius error than that pair's SVD truncated at the same rank. The budget $800$ keeps $50$ components per pair on average, so equal Frobenius error per pair needs $r_{e},r_{p}\ge50$, and then one pair slice alone costs at least $2500$ terms. This is a bound in the Frobenius error, which the energy does not follow, so it is an expectation and not a result.
+
+\paragraph{The existing Tucker code (\texttt{patt126-ab-initio-diagmc}).}
+\texttt{SVD.HOOI\_decomposition} wraps TensorLy's \texttt{partial\_tucker} (the HOOI algorithm) for the tensor in the order $(R_{e},R_{p},a,n,m)$, and \texttt{SVD.HOOI\_trend} compresses the two lattice-vector legs only, with one rank $r$ for both; the core then has the shape $(r,r,6,4,4)$ and one evaluation costs $96\,r^{2}$ terms. \texttt{write.ipynb} holds the whole round trip: read \texttt{epmatwp}, decompose, reconstruct with \texttt{SVD.getLowRank\_HOOI}, write a dense \texttt{epmatwp}. So the code can be run on LiF as it is, with one exception: \texttt{IO.read\_epmatwp} sorts both lattice-vector axes with one permutation and assumes equal lengths. Silicon has $279$ and $279$; LiF has $617$ and $725$, and the indexing would cut the phonon axis to $617$ without an error. The sort only serves the decay plots, so for LiF the file is read and written without it. Its SVD is taken per slice $(a,n,m)$ of the $617\times725$ matrix, ours per orbital pair of the $617\times4350$ matrix, so its SVD curves are not ours.
+
+\paragraph{Exchange format for the Tucker factors (proposed 2026-12-23).}
+The decomposition is run by the author of that code on our files \texttt{out/LiF.epmatwp}, \texttt{epwdata.fmt}, \texttt{crystal.fmt} and \texttt{wigner.fmt}. Check values of the tensor: $42\,943\,200$ complex numbers, all finite, Frobenius norm $1.01882$~Ry, largest modulus $0.21392$~Ry. One NumPy \texttt{.npz} file per rank setting comes back, with the arrays \texttt{core} of shape $(r_{e},r_{p},r_{a},r_{n},r_{m})$, \texttt{factor\_0} to \texttt{factor\_4} of shapes $(617,r_{e})$, $(725,r_{p})$, $(6,r_{a})$, $(4,r_{n})$, $(4,r_{m})$ (the identity for a leg that is not compressed), \texttt{ranks}, and \texttt{rel\_error\_sq}, the squared relative Frobenius error computed from the rebuilt tensor. All complex arrays are complex128, and the axes keep the order of the file (no sorting by distance; $n$ is the first Fortran index, $m$ the second). The tensor is rebuilt without complex conjugation,
+\begin{equation}
+  \hat g(R_{e},R_{p},a,n,m)=\sum_{\alpha\beta\gamma\delta\epsilon}\mathtt{core}_{\alpha\beta\gamma\delta\epsilon}\,F^{(0)}_{R_{e}\alpha}\,F^{(1)}_{R_{p}\beta}\,F^{(2)}_{a\gamma}\,F^{(3)}_{n\delta}\,F^{(4)}_{m\epsilon},
+  \label{eq:tucker-rebuild}
+\end{equation}
+which is TensorLy's \texttt{tucker\_to\_tensor}. We rebuild the dense tensor here, compare its error with \texttt{rel\_error\_sq} (this checks the axis order and the conjugation), and write it in the \texttt{epmatwp} layout. Storage is $96\,r^{2}+1342\,r$ complex numbers when only the lattice-vector legs are compressed with one rank $r$; the SVD at $800$ stores $800\,(617+4350)\approx3.97\times10^{6}$, which Tucker reaches at $r\approx196$. A sample in this format, \texttt{datasets/LiF/tucker/LiF-tucker-r010.npz} (not in git), was made here with a plain NumPy HOOI on the two lattice-vector legs at $r=10$: the squared relative Frobenius error is $0.19416$ for the truncated HOSVD start and $0.19197$ after $8$ sweeps, the same whether computed from the rebuilt tensor or from the norm of the core. The factors of two HOOI runs can differ by a unitary rotation within each leg, so runs are compared by this error and by the rebuilt tensor, not factor by factor. The error itself is not unique at every rank either. Crystal symmetry makes the singular values of a leg equal in groups, and a rank that cuts through a group has to pick some of the equal directions; HOOI then has several stationary points. Rank $10$ cuts a group of three on the electron leg: the sample has $0.19197$, a second fit (\texttt{notebooks/tucker.py}) $0.19195$, and continuing from the sample reaches $0.19180$, still falling slowly. The rule to stop when the error changes by less than $10^{-10}$ ended the sample on a point that is not a minimum. The ranks of our ladder up to $150$ ($19$, $31$, $53$, $75$, $96$, $150$) end between groups on both legs. Davide's own file at $r=10$ (received 2026-12-23, made with NumPy and exact eigendecompositions, not TensorLy) passes this check: its stored error and the error recomputed from its rebuilt tensor are both $0.1919718468$, equal to ours in all ten digits; its core equals the projection of the true tensor onto its factors to $4\times10^{-16}$; the rebuilt tensors differ by $2\times10^{-23}$ in squared relative norm; and the subspaces agree, measured by the singular values of $A_{\text{his}}^{\dagger}A_{\text{ours}}$ ($A$ the $617\times10$ or $725\times10$ factor matrix), which are the cosines of the angles between the two subspaces and are all $1$ to eight digits. So his reader takes the axes in the right order and keeps all $725$ phonon lattice vectors. The agreement is a test of his reading of the file, not of the algorithm: he used the same recipe.
+
+\paragraph{Which legs compress (measured 2026-12-23).}
+For one leg, let the tail at rank $r$ be the share of $\lVert g\rVert_{F}^{2}$ outside the $r$ leading singular directions of the unfolding along that leg. No Tucker decomposition with rank $r$ on that leg has a smaller squared relative error, and the truncated HOSVD has at most the sum of the tails of all compressed legs.
+\begin{center}
+\begin{tabular}{lrrllll}
+leg & size & numerical rank & tail at $20$ & $50$ & $100$ & $200$ \\\hline
+$R_{e}$ & $617$ & $512$ & $0.031$ & $0.014$ & $0.0046$ & $0.0024$ \\
+$R_{p}$ & $725$ & $512$ & $0.030$ & $0.0087$ & $0.0044$ & $0.0023$ \\
+$(R_{p},a)$ joined & $4350$ & $3072$ & $0.080$ & $0.029$ & $0.013$ & $0.0062$ \\
+\end{tabular}
+\end{center}
+The small legs do not compress: the tail is $0.14$ at rank $5$ of $6$ for the displacement $a$ and $0.22$ at rank $3$ of $4$ for each orbital. So only the two lattice-vector legs are worth compressing, they need about the same rank, and joining $a$ to $R_{p}$ (the grouping of our SVD) needs about three times the rank for the same tail. The numerical rank $512=8^{3}$ is the number of coarse grid points. For comparison, the SVD at budget $800$ has the squared relative error $0.080^{2}=0.0064$, which the tails allow from $r\approx80$ on; at $r=100$ a Tucker file holds $1.09\times10^{6}$ numbers against $3.97\times10^{6}$, and an evaluation has $9.6\times10^{5}$ terms against $800$. These are expectations from the tails; the errors of actual decompositions, and the energies, are not measured yet except at $r=10$.
+
+\paragraph{Three ways to evaluate a Tucker vertex.}
+Let the two lattice-vector legs be compressed with ranks $r_{e}$ (electron) and $r_{p}$ (phonon) and the legs $a,n,m$ kept in the core $C$. Let $u_{\alpha}(\kv)$ and $v_{\beta a}(\qv)$ be the Fourier-transformed factors. $v$ depends on $a$ through the atom only: the Wigner--Seitz weights of $R_{p}$ differ between Li and F (at $326$ of the $725$ vectors), those of $R_{e}$ are the same for all orbital pairs. So $v$ has $2r_{p}$ numbers per grid point.
+
+(i) \emph{Through an SVD table}: the slice of the rebuilt tensor for one orbital pair has a rank of at most $\min(r_{e},6r_{p})$, so an SVD that keeps every singular value has at most $16$ times as many components, and the existing kernel evaluates it. By the Eckart--Young theorem such a table cannot have a smaller Frobenius error than our SVD at the same number of components. It is a vehicle for accuracy runs, not a cost.
+
+(ii) \emph{Native}: $u$, $v$ and the core are kept and \eqref{eq:tucker-eval} is summed for every evaluation: $r_{e}+2r_{p}$ numbers per grid point, $96\,r_{e}r_{p}$ terms.
+
+(iii) \emph{Precontracted}: the core is summed once per electron momentum and the result is tabulated,
+\begin{equation}
+  X_{\beta an}(\kv)=\sum_{\alpha m}C_{\alpha\beta anm}\,u_{\alpha}(\kv)\,U_{m}(\kv),\qquad
+  g^{\mathcal S}(\kv,\qv,\nu)=\sum_{\beta an}U^{*}_{n}(\kv+\qv)\,E_{\nu a}(\qv)\,v_{\beta a}(\qv)\,X_{\beta an}(\kv),
+  \label{eq:tucker-pre}
+\end{equation}
+with $U$ the eigenvector of the conduction band and $E_{\nu a}(\qv)$ the phonon eigenvector with the zero-point amplitude. This is exact. It needs $24r_{p}+2r_{p}=26\,r_{p}$ numbers per grid point and, summing over $n$ first, about $30\,r_{p}$ terms. The electron rank $r_{e}$ appears in neither, so it can stay at its full value $512$. The core is gone: \eqref{eq:tucker-pre} is a product of an electron table and a phonon table, like the SVD but with the indices grouped as $(\kv,a,n)$ against $\qv$.
+
+At $n=120$ and $r_{e}=r_{p}=100$: (ii) $3.9$~GiB and $9.6\times10^{5}$ terms, (iii) $33$~GiB and $3000$ terms; the SVD at $800$ has $72$~GiB and $800$ terms, MCP at $R=32$ has $5.8$~GiB and $64$. At $r_{p}=512$, the numerical rank, (iii) is the uncompressed vertex with $171$~GiB instead of the $738$~GiB of the $8192$-component table. All counted, not measured; (ii) and (iii) are not implemented.
+
+\paragraph{Tucker ladder on $8^{3}$ (2026-12-23).}
+Raw Tucker of the Wannier tensor (\texttt{notebooks/tucker.py}), rebuilt as a dense tensor and evaluated through an SVD table that keeps every singular value. $\epsilon_{W}$ is the \emph{squared} relative Frobenius error of the Wannier tensor, ``Frobenius'' the relative (not squared) error of the contracted short-range vertex over $\qv\neq0$, $\Delta E^{(2)}$ the error of the second-order energy at $\Gamma$ in meV. Left: the same rank on both lattice-vector legs. Right: the electron leg at its full numerical rank $512$, which costs nothing in the evaluation \eqref{eq:tucker-pre}.
+\begin{center}
+\begin{tabular}{r|rrr|rrr}
+ & \multicolumn{3}{c|}{$r_{e}=r_{p}$} & \multicolumn{3}{c}{$r_{e}=512$} \\
+$r_{p}$ & $\epsilon_{W}$ & Frobenius & $\Delta E^{(2)}$ & $\epsilon_{W}$ & Frobenius & $\Delta E^{(2)}$ \\\hline
+$19$ & $0.0474$ & $0.254$ & $-1.21$ & $0.0319$ & $0.201$ & $-1.02$ \\
+$31$ & $0.0290$ & $0.215$ & $+10.41$ & $0.0167$ & $0.145$ & $+1.13$ \\
+$53$ & $0.0149$ & $0.139$ & $+2.64$ & $0.0079$ & $0.092$ & $-3.85$ \\
+$75$ & $0.0081$ & $0.087$ & $+3.61$ & $0.0057$ & $0.067$ & $-1.94$ \\
+$96$ & $0.0057$ & $0.066$ & $-0.67$ & $0.0046$ & $0.054$ & $-0.96$ \\
+$150$ & $0.0039$ & $0.047$ & $-1.52$ & $0.0031$ & $0.043$ & $-0.99$ \\
+$200$ & $0.0030$ & $0.044$ & $+0.61$ & $0.0023$ & $0.040$ & $-0.52$ \\
+\end{tabular}
+\end{center}
+At $r_{e}=r_{p}=512$ the vertex error is $2\times10^{-8}$ and $\Delta E^{(2)}=0.00$~meV, so the route is correct. The SVD for comparison, without the cap of $100$ per pair: Frobenius $0.207$, $0.145$, $0.068$, $0.046$ and $\Delta E^{(2)}=+7.89, +13.56, +1.64, -1.13$~meV at budgets $200$, $400$, $800$, $1600$. Reading: (i) the Frobenius error of the SVD at $800$ is reached at $r_{e}=r_{p}=96$, or at $r_{p}=75$ with the electron leg exact. The latter needs $26\cdot75=1950$ numbers per grid point against $5600$, and about $2250$ products per evaluation against $800$ (counted). (ii) MCP at $R=32$ is better than all of them ($0.026$ with $448$ numbers), but it is fitted to the contracted vertex. (iii) $\Delta E^{(2)}$ changes sign along both ladders and does not order the ranks: rank $19$ looks as good as rank $150$ by cancellation. Only the sampler decides.
+
+\paragraph{Which one is compared (decided 2026-12-23).}
+Both are measured in the sampler: (iii) as the best evaluation, (ii) as the direct implementation and the limit of small memory. A step rate needs a run past the warmup, not a converged energy, so the slow kernel is no obstacle. For (ii) the prediction
+\begin{equation}
+  \text{steps/s}=\frac{N_{\mathrm{chains}}}{T_{\mathrm{rest}}+e\,t_{\mathrm{eval}}},
+  \label{eq:tucker-steprate}
+\end{equation}
+is written down first, with $T_{\mathrm{rest}}\approx2.75~\mu$s the time of one step of one chain without the vertex evaluation (SVD run at $n=120$: $128$ chains, $4.24\times10^{7}$ steps/s, $9\,\%$ of the step in the evaluation), $e=0.18$ the vertex evaluations per step and $t_{\mathrm{eval}}$ the time of one native evaluation with all chains running, not measured yet. This assumes an evaluation limited by arithmetic. The core has $7.7$~MB at $r=100$ in f32 but $31$~MB at $r=200$, about the L3 cache that $8$ cores share, so the assumption is doubtful from $r\approx150$ on. The run tests it.
+
+\paragraph{The same target for all forms.}
+MCP is fitted to the contracted vertex $g^{\mathcal S}(\kv,\qv,\nu)$ of the conduction band, while the SVD and Tucker above approximate the Wannier tensor, including parts the conduction band never uses. Part of the advantage of MCP is this choice of target and not its form. The SVD form can be fitted to the same target: with one phonon table $V$ shared by all orbital pairs,
+\begin{equation}
+  g^{\mathcal S}(\kv,\qv,\nu)\approx\sum_{\gamma=1}^{R}V_{\gamma}(\qv,\nu)\sum_{n}U^{*}_{n}(\kv+\qv)\,W_{\gamma n}(\kv),
+  \label{eq:svd-shared}
+\end{equation}
+which has $10R$ numbers per grid point and about $5R$ terms. The squared error is quadratic in $V$ at fixed $W$ and separates over $(\qv,\nu)$, and quadratic in $W$ at fixed $V$ and separates over $\kv$, so alternating least squares applies. The Tucker form \eqref{eq:tucker-pre} is quadratic in $X$ and in $v$ in the same way. For fine grids the electron factors are written as short Fourier series, as in \eqref{eq:mcp-smooth}, and the phonon factors are solved per $\qv$.
+
+First test of \eqref{eq:svd-shared} on $8^{3}$ (2026-12-23): free factors, started from the SVD of $U_{n}(\kv+\qv)\,g^{\mathcal S}(\kv,\qv,\nu)$ as a matrix $(\kv,n)\times(\qv,\nu)$, $8$ sweeps, relative Frobenius error over $\qv\neq0$ against the uncompressed vertex.
+\begin{center}
+\begin{tabular}{lrr}
+vertex & numbers per point & Frobenius \\\hline
+\eqref{eq:svd-shared}, $R=16$ & $160$ & $0.147$ \\
+\eqref{eq:svd-shared}, $R=32$ & $320$ & $0.092$ \\
+\eqref{eq:svd-shared}, $R=64$ & $640$ & $0.046$ \\
+SVD, budget $800$ & $5600$ & $0.068$ \\
+MCP, $R=32$ ($800$ iterations) & $448$ & $0.026$ \\
+\end{tabular}
+\end{center}
+So a fitted SVD beats the present one with about $9$ times fewer numbers, and MCP is still better at equal size. The fits were still improving when stopped, and fits on $8^{3}$ look better than they are on finer grids (above), so these are not final numbers. No energy was computed.
+
+\paragraph{What a comparison needs.}
+(i) Accuracy needs no Tucker code here. A Tucker approximation written back as a dense tensor in the \texttt{epmatwp} layout goes through the existing route of \texttt{examples/mcp\_accuracy.rs}: an SVD that keeps every singular value builds the table, and the sampler gives $E_{0}$ against the uncompressed vertex on $8^{3}$ and $12^{3}$, the same test the SVD and MCP numbers come from. (ii) Memory on a production grid follows from the ranks, as counted above. (iii) Only the step rate needs \eqref{eq:tucker-pre} in the engine, for the ranks that turn out accurate enough.
+
+\section{Compression and implementation: what is compared}
+\label{sec:native-optimised}
+
+Status 2026-12-23: planned, except where a measurement is quoted. A compression method is usually judged by the numbers it stores. In a sampler that evaluates the vertex at random momenta, the gain also depends on how the factors are evaluated. The comparison of SVD, Tucker and MCP therefore separates two choices.
+
+\paragraph{Values: raw or fitted.}
+\emph{Raw}: the tensor is approximated in the orbital and displacement basis, for all $4\times4$ orbital pairs. \emph{Fitted}: the tables are adjusted by least squares to the contracted vertex $g^{\mathcal S}(\kv,\qv,\nu)$ of the conduction band and the phonon branches $\nu$, i.e.\ they minimise
+\begin{equation}
+  L=\sum_{\kv}\sum_{\qv\neq0}\sum_{\nu}\bigl|g_{\mathrm{form}}(\kv,\qv,\nu)-g^{\mathcal S}(\kv,\qv,\nu)\bigr|^{2},
+  \label{eq:fit-loss}
+\end{equation}
+with $g_{\mathrm{form}}$ the vertex computed from the tables. No energy and no Monte Carlo data enter. This choice decides the bias of the energy.
+
+\paragraph{Evaluation: native or optimised.}
+\emph{Native}: the factors are tabulated on the momentum grid as the decomposition gives them, and the eigenvectors of the electron band, $U$, and of the phonons, $E$, are applied at every evaluation. This is the published formula implemented directly. \emph{Optimised}: everything that depends on one momentum only is contracted beforehand, the rows of one evaluation are contiguous, and the loop is vectorised. This choice decides the cost and leaves the vertex unchanged up to rounding. Leading counts, per grid point and per evaluation, in complex numbers and complex multiplications:
+\begin{center}
+\begin{tabular}{lrrrr}
+ & \multicolumn{2}{c}{native} & \multicolumn{2}{c}{optimised} \\
+ & numbers & products & numbers & products \\\hline
+uncompressed & ($655$~MiB in total) & $4.3\times10^{7}$ & $13\,312$ & $15\,400$ \\
+SVD, budget $800$ & $5600$ & $5600$ & $5600$ & $800$ \\
+Tucker, $r_{e}=r_{p}=100$ & $300$ & $9.6\times10^{5}$ & $2600$ & $3000$ \\
+MCP, $R=32$ & $448$ & $1024$ & $448$ & $128$ \\
+\end{tabular}
+\end{center}
+Native uncompressed is the Wannier sum over $617\times725\times6\times4\times4$ elements; optimised uncompressed is \eqref{eq:tucker-pre} at $r_{p}=512$. The native SVD contracts the six displacements of each component with $E$. The native MCP contracts four electron factors with $U$ ($16R$) and two phonon factors with $E$ ($12R$) before the $4R$ products of \eqref{eq:mcp-cbm}. The native Tucker core ($96\,r_{e}r_{p}$ numbers) is stored once and not included. So the same factors cost $7$ to $320$ times more products when they are used as published. All of this is counted, not measured, and time does not follow products where memory traffic is the limit. An earlier example on our own code: storing the SVD factors with the component index innermost, at an unchanged number of products, shortened whole sampler runs on $8^{3}$ by a factor of $11$ (rank $50$) to $19$ (rank $100$) (Sec.~\ref{sec:layout}).
+
+\paragraph{Raw MCP: the method of the paper.}
+Luo \emph{et al.}\ (arXiv:2611.36608) fit \eqref{eq:mcp} with free factors on the coarse grid by gradient descent in PyTorch. The loss is the squared error over all orbital pairs, phonon modes and coarse momenta, with weights per mode. They quote
+\begin{equation}
+  \epsilon_{g}=\frac{\lVert\tilde g-g\rVert_{F}^{2}}{\lVert g\rVert_{F}^{2}},\qquad
+  p=\frac{R\,(2N_{b}N_{k}+3N_{a}N_{q})}{3N_{a}N_{b}^{2}N_{k}N_{q}},
+  \label{eq:mcp-paper-error}
+\end{equation}
+with $\tilde g$ the approximation, $N_{b}$ the number of orbitals, $N_{a}$ of atoms, $N_{k}$, $N_{q}$ of coarse momenta. $\epsilon_{g}$ is the \emph{square} of the Frobenius errors quoted in this note. For our tensor ($N_{b}=4$, $N_{a}=2$, $N_{k}=N_{q}=512$) $p=2.85\times10^{-4}R$, i.e.\ $0.46\,\%$ at $R=16$ and $0.91\,\%$ at $R=32$. For LiF they report that about $0.1\,\%$ of the data is enough for accurate couplings. Our MCP so far is fitted to \eqref{eq:fit-loss} and is not this method. Raw MCP is therefore added to the comparison, on $8^{3}$, where $\epsilon_{g}(p)$ can be put next to their Fig.~2(a), and on $12^{3}$ with interpolated factors. In our fit the phonon factor is solved exactly instead of being descended on. The minimum is the same: by Hermiticity the momenta $\qv$ and $-\qv$ give the same equations, so $B_{\gamma}(\qv)$ and $B^{*}_{\gamma}(-\qv)$ can be solved as independent unknowns at one $\qv$. The weights, the training protocol, the constraint for acoustic phonons and the interpolation are in their Supplemental Material, which is not public (2026-12-23). Without it our raw MCP uses unit weights and Fourier interpolation of the factors, and is our reading of the method, not a reproduction. For the related compression of phonon interactions (arXiv:2503.05913) the group describes a plain PyTorch training loop and, for acoustic phonons, a penalty that keeps the deformation potential. Their polaron energy cannot be compared with ours: it is the hole polaron, ours is the electron polaron.
+
+\paragraph{Fewer numbers are not a faster sampler.}
+The paper states that the speedup of MCP is proportional to $1/p$, and quotes factors of about $90$ (Si) and $500$ (MoS$_{2}$) for the interpolation of couplings. That is the cost of the coupling alone. In our sampler at $n=120$ MCP at $R=32$ needs $12.5$ times less memory than the SVD at $800$, and the step rate was $7\,\%$ lower (one run each, Sec.~\ref{sec:mcp}). The likely reason is that the vertex evaluation takes only $9\,\%$ of a step there, so even a free vertex gains about $10\,\%$. It was $76\,\%$ before the engine work of Sec.~\ref{sec:cpu-2026-12}, which reduced the number of evaluations per step and their cost and raised the step rate at $n=120$ from $1.88\times10^{6}$ to about $4\times10^{7}$ steps/s with the same rank-$800$ tables, i.e.\ without any change of the compression. Against a native evaluation we expect a large gain from MCP; this is not measured. Which part of a speedup belongs to the compression and which to the implementation can only be told if both evaluations are measured for the same factors.
+
 \end{document}

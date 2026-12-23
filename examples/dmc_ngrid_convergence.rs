@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use rmc_ab_initio::{
-    eph_svd::EphSvd,
+    eph_svd::{EphSvd, MAX_RANK},
     epw::{Crystal, EpmatWp, EpwData, Wigner},
     model_abinitio::AbInitioModel,
     vertex_table::{DEFAULT_MAX_BYTES, DEFAULT_PHFREQ_CUTOFF_EV, TablePrecision, VertexTable},
@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let grid_ns = [8, 12, 16, 20];
     let total_rank = 150;
-    let svd = time!(EphSvd::compress_global; &wp, 1e-8, total_rank);
+    let svd = time!(EphSvd::compress_global; &wp, 1e-8, MAX_RANK, total_rank);
 
     println!("grid_n  E0[eV]            sign    mean_order");
     for grid_n in grid_ns {

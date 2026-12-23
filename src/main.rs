@@ -6,10 +6,11 @@ use std::time::Instant;
 use hdf5_pure::{AttrValue, FileBuilder};
 use rmc_ab_initio::config::AbInitioConfig;
 use rmc_ab_initio::dump::{RankDump, save_bytes_atomic};
-use rmc_ab_initio::eph_svd::{DEFAULT_TOL, EphSvd};
+use rmc_ab_initio::eph_svd::{DEFAULT_TOL, EphSvd, MAX_RANK};
 use rmc_ab_initio::epw::{Crystal, EpmatWp, EpwData, Wigner};
 use rmc_ab_initio::flat::FlatDiagram;
 use rmc_ab_initio::flat::batched::BatchedRunOutput;
+use rmc_ab_initio::lookup::LookupModel;
 use rmc_ab_initio::mcp::{BuildInputs, McpModel, McpTable, SmoothFit};
 use rmc_ab_initio::model::{ReducedModel, regular_grid};
 use rmc_ab_initio::model_abinitio::AbInitioModel;
@@ -136,8 +137,11 @@ fn table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     let grid_n: usize = take(&mut options, "--grid", None)?;
     let total_rank: usize = take(&mut options, "--total-rank", None)?;
     let precision: TablePrecision = take(&mut options, "--precision", Some(TablePrecision::F32))?;
-    if grid_n == 0 || total_rank == 0 {
-        return Err("grid and total rank must be positive".into());
+    // Cap per band pair, applied before the global budget. Any value of at least
+    // nrr_k (617 for LiF) keeps every singular value.
+    let max_rank: usize = take(&mut options, "--max-rank", Some(MAX_RANK))?;
+    if grid_n == 0 || total_rank == 0 || max_rank == 0 {
+        return Err("grid, total rank and max rank must be positive".into());
     }
     let max_bytes = match options.remove("--max-gib") {
         Some(value) => gib_to_bytes(value.parse()?)?,
@@ -178,7 +182,7 @@ fn table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         .map(|v| v.parse().map_err(|e| format!("invalid --shards value '{v}': {e}")))
         .transpose()?;
     let out = options.remove("--out").map_or_else(
-        || dataset.join(VertexTable::cache_filename(grid_n, total_rank, precision)),
+        || dataset.join(VertexTable::cache_filename(grid_n, total_rank, max_rank, precision)),
         PathBuf::from,
     );
     if let Some(unknown) = options.keys().next() {
@@ -187,7 +191,9 @@ fn table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
 
     let (shard, shards) = match (shard, shards) {
         (None, None) => {
-            build_full_table(&dataset, grid_n, total_rank, precision, max_bytes, device, &out)?;
+            build_full_table(
+                &dataset, grid_n, total_rank, max_rank, precision, max_bytes, device, &out,
+            )?;
             return Ok(());
         }
         (Some(i), Some(s)) => (i, s),
@@ -198,7 +204,10 @@ fn table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     }
     let nk = grid_n.checked_pow(3).ok_or("grid cubed overflows usize")?;
     let (lo, hi) = (shard * nk / shards, (shard + 1) * nk / shards);
-    let meta = ShardMeta { grid_n, shards, shard, lo, hi, total_rank, precision };
+    // Loaded before the resume check: the check compares the source tensor.
+    let (epw, crystal, wigner, epmat) = load_vertex_inputs(&dataset)?;
+    let tensor = epmat.fingerprint();
+    let meta = ShardMeta { grid_n, shards, shard, lo, hi, total_rank, precision, max_rank, tensor };
     let shard_out = {
         let mut name = out.into_os_string();
         name.push(format!(".shard-{shard}-of-{shards}"));
@@ -215,9 +224,8 @@ fn table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         return Ok(());
     }
 
-    let (epw, crystal, wigner, epmat) = load_vertex_inputs(&dataset)?;
     let started = Instant::now();
-    let svd = EphSvd::compress_global(&epmat, DEFAULT_TOL, total_rank);
+    let svd = EphSvd::compress_global(&epmat, DEFAULT_TOL, max_rank, total_rank);
     println!("compression time: {:.3} s", started.elapsed().as_secs_f64());
     println!("shard {shard}/{shards}: points [{lo}, {hi}) of {nk} (components={})", svd.rank());
     println!("output: {}", shard_out.display());
@@ -244,10 +252,12 @@ fn table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
 }
 
 /// Full-grid build (the non-sharded path): SVD, build, save.
+#[allow(clippy::too_many_arguments)]
 fn build_full_table(
     dataset: &Path,
     grid_n: usize,
     total_rank: usize,
+    max_rank: usize,
     precision: TablePrecision,
     max_bytes: u64,
     device: FillDevice,
@@ -255,7 +265,7 @@ fn build_full_table(
 ) -> BoxResult<()> {
     let (epw, crystal, wigner, epmat) = load_vertex_inputs(dataset)?;
     let started = Instant::now();
-    let svd = EphSvd::compress_global(&epmat, DEFAULT_TOL, total_rank);
+    let svd = EphSvd::compress_global(&epmat, DEFAULT_TOL, max_rank, total_rank);
     println!("compression time: {:.3} s", started.elapsed().as_secs_f64());
     let bytes = VertexTable::estimated_bytes(grid_n, svd.rank(), epw.nbnd, epw.nmodes, precision);
     println!(
@@ -805,6 +815,9 @@ fn mcp_table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
 /// `--mcp <factors>` replaces the table's SVD short-range vertex by MCP factors
 /// (`McpModel`); the choice is made once here and recorded in `run-metadata.json`.
 /// The SVD arrays of the table are then not read.
+/// `--lookup true` evaluates the chosen vertex once at every (k, q, ν) and runs
+/// on that array (`LookupModel`). Small grids only. The trajectory does not
+/// change, so it is not recorded in the metadata; the step rate does.
 fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     use rmc_ab_initio::dump::SlotmapCheckpoint;
 
@@ -837,6 +850,7 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     // MCP factors (`McpTable::load`) on the table's grid: they replace the
     // table's SVD short-range vertex, everything else stays the table's.
     let mcp_path = options.remove("--mcp").map(PathBuf::from);
+    let lookup: bool = take(&mut options, "--lookup", Some(false))?;
     if let Some(unknown) = options.keys().next() {
         return Err(format!("unknown option {unknown}").into());
     }
@@ -866,8 +880,17 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         mcp_path.as_deref().zip(mcp.as_ref().map(|mcp| mcp.rank)),
     )?;
     let model: Arc<dyn Model> = match mcp {
-        Some(mcp) => Arc::new(McpModel::new(AbInitioModel::new(table), mcp)),
-        None => Arc::new(AbInitioModel::new(table)),
+        Some(mcp) => Arc::new(McpModel::new(AbInitioModel::new(table.clone()), mcp)),
+        None => Arc::new(AbInitioModel::new(table.clone())),
+    };
+    let model = if lookup {
+        let started = Instant::now();
+        let max_bytes = env_table_max_bytes()?.unwrap_or(DEFAULT_MAX_BYTES);
+        let lookup = LookupModel::new(model, table, max_bytes)?;
+        log::info!("lookup vertex filled in {:.1} s", started.elapsed().as_secs_f64());
+        Arc::new(lookup)
+    } else {
+        model
     };
     let chain_offset = rank * config.chains;
 

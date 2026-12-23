@@ -18,6 +18,8 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 ///
 /// This removes numerical noise; it is not an element-wise accuracy promise.
 pub const DEFAULT_TOL: f64 = 1e-6;
+/// Production cap on the components of one band pair, applied before the global
+/// budget. A cap of `nrr_k` or more keeps every singular value above the tolerance.
 pub const MAX_RANK: usize = 100;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -46,13 +48,15 @@ impl EphSvd {
         Self::compress(epmat, DEFAULT_TOL, MAX_RANK)
     }
 
-    pub fn compress_global(epmat: &EpmatWp, tol: f64, total_rank: usize) -> Self {
-        let svd = Self::compress(epmat, tol, MAX_RANK).truncate_global(total_rank);
+    /// Keep the `total_rank` largest components over all band pairs, at most
+    /// `max_rank` per pair (production: [`MAX_RANK`]).
+    pub fn compress_global(epmat: &EpmatWp, tol: f64, max_rank: usize, total_rank: usize) -> Self {
+        let svd = Self::compress(epmat, tol, max_rank).truncate_global(total_rank);
         // Production visibility: element-wise error is a diagnostic, not a gate
         // (that is `tests/svd_rank_convergence_lif.rs`), but every production
         // compression logs it.
         log::info!(
-            "compress_global(total_rank={total_rank}): rank {} of per-pair max, \
+            "compress_global(total_rank={total_rank}, max_rank={max_rank}): rank {}, \
              max relative reconstruction error {:.3e}",
             svd.rank(),
             svd.max_relative_error(epmat)
@@ -294,7 +298,7 @@ mod tests {
                 Cf::new(1.0, 2.0),
             ],
         };
-        let svd = EphSvd::compress_global(&epmat, 1e-7, 4);
+        let svd = EphSvd::compress_global(&epmat, 1e-7, MAX_RANK, 4);
         assert_eq!(svd.pair_ranks(), vec![2]);
         assert!(svd.max_relative_error(&epmat) < 1e-10);
     }

@@ -3,7 +3,7 @@
 //!
 //!   cargo run --release --example mcp_accuracy -- dump <g.bin> [<evec.bin>]
 //!   uv run … notebooks/mcp_fit.py fit|apply …                      (see that file)
-//!   cargo run --release --example mcp_accuracy -- eval <steps per chain> <factors.bin>…
+//!   cargo run --release --example mcp_accuracy -- eval <steps per chain> <factors.bin | table.rmcvtab>…
 //!
 //! `GRID_N=<n>` in the environment selects the grid (default 8, the coarse
 //! grid, where nothing is interpolated; on any other grid the uncompressed
@@ -17,7 +17,9 @@
 //! the error of the second-order energy E² at Γ, and the ground-state energy
 //! E₀ from the sampler (config of `dmc_nsv_convergence.rs`, the Δ_rank gate).
 //! `<steps per chain>` = 0 skips the sampler. The factor files must be on the
-//! grid of `GRID_N` (`mcp_fit.py apply` writes them).
+//! grid of `GRID_N` (`mcp_fit.py apply` writes them). A `.rmcvtab` file is a
+//! vertex table of another compression on that grid (an SVD budget, or a tensor
+//! rebuilt by `notebooks/tucker.py`), evaluated as it is.
 //!
 //! Progress goes to stderr: one line per sampler run with the time left, and
 //! with `PROGRESS=1` the engine's per-chain bars. Measured on 14 threads at
@@ -115,8 +117,7 @@ fn main() -> Result<()> {
     rmc_diagmc::SHOW_PROGRESS
         .store(std::env::var_os("PROGRESS").is_some(), std::sync::atomic::Ordering::Relaxed);
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let usage =
-        "usage: mcp_accuracy dump <g.bin> [<evec.bin>] | eval <steps per chain> <factors.bin>...";
+    let usage = "usage: mcp_accuracy dump <g.bin> [<evec.bin>] | eval <steps per chain> <factors.bin | table.rmcvtab>...";
     match args.first().map(String::as_str) {
         Some("dump") => {
             let (full, _) = tables(false)?;
@@ -218,6 +219,21 @@ fn main() -> Result<()> {
                 energy("svd 800", Arc::new(AbInitioModel::new(svd800.clone())))?,
             );
             for path in &args[2..] {
+                if path.ends_with(".rmcvtab") {
+                    let table = Arc::new(VertexTable::load(path)?);
+                    if (table.grid_n, table.nmodes) != (full.grid_n, nm) {
+                        return Err(format!("{path} is not on the {}^3 grid", full.grid_n).into());
+                    }
+                    println!("{path}:");
+                    row(
+                        &format!("table {}", table.s.len()),
+                        svd_bytes(&table),
+                        frobenius(&short_all(&full, |k, q, nu| table.short_indices(k, q, nu))),
+                        e2(&table, |q, nu| table.full_indices(0, q, nu)),
+                        energy(path, Arc::new(AbInitioModel::new(table)))?,
+                    );
+                    continue;
+                }
                 let mcp = McpTable::load(path, grid_n(), nm)?;
                 let (rank, bytes) = (mcp.rank, mcp.bytes() / len);
                 let model = Arc::new(McpModel::new(AbInitioModel::new(full.clone()), mcp));

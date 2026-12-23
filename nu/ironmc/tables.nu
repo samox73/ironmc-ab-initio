@@ -44,14 +44,31 @@ use cuda.nu
 # Keeps job output out of datasets/, so a build can't accidentally overwrite a
 # canonical table — promote
 # the finished .rmcvtab into datasets/LiF (`tables promote`) once validated.
-def out-base [] {
-    $env.IRONMC_OUT_DIR? | default $DATASET
+#
+# A local build from another dataset dir (--dataset) stays in that dir: its
+# table has the same name as one of the canonical tensor.
+def out-base [dataset?: string] {
+    $env.IRONMC_OUT_DIR? | default ($dataset | default $DATASET | path expand)
+}
+
+# File name of an SVD table; the same rule as `VertexTable::cache_filename`: a
+# per-pair cap other than the production one (100) is part of the name.
+def table-name [grid: int, rank: int, max_rank: int, precision: string] {
+    let cap = if $max_rank == 100 { "" } else { $"-cap($max_rank)" }
+    $"table-n($grid)-r($rank)($cap)-($precision).rmcvtab"
 }
 
 # Build one vertex table. Defaults are the certified production settings.
+#
+# Uncompressed: `--rank 9872 --max-rank 617` (617 electron lattice vectors x 16
+# orbital pairs; the 8192 components above the tolerance remain).
+# Another tensor: `--dataset <dir>`, a directory with epwdata.fmt, crystal.fmt,
+# wigner.fmt (links are fine) and the tensor as out/LiF.epmatwp.
 export def build [
     grid: int              # q/k grid size n (table covers n³ points)
-    --rank: int = 800      # global SVD budget (1600 = untruncated reference)
+    --rank: int = 800      # global SVD budget over all orbital pairs
+    --max-rank: int = 100  # cap per orbital pair, applied before the budget
+    --dataset: string      # dataset dir, relative to the repo root (default: datasets/LiF)
     --precision: string = "f32"
     --max-gib: int         # override the memory guard (deliberate decision!)
     --out: string          # output path (default: <results-or-datasets>/table-...rmcvtab,
@@ -61,15 +78,15 @@ export def build [
     # Same out-base as shard/merge-shards: under slurm the table lands in the
     # run's results dir, never straight onto the canonical one in datasets/
     # (`tables promote` moves it there once validated).
-    let base = (out-base)
-    mkdir $base
-    let out = ($out | default ($base | path join $"table-n($grid)-r($rank)-($precision).rmcvtab"))
     cd $ROOT
-    if $max_gib == null {
-        cargo run --release -p rmc-ab-initio -- table --grid $grid --total-rank $rank --precision $precision --out $out
-    } else {
-        cargo run --release -p rmc-ab-initio -- table --grid $grid --total-rank $rank --precision $precision --out $out --max-gib $max_gib
-    }
+    let base = (out-base $dataset)
+    mkdir $base
+    let out = ($out | default ($base | path join (table-name $grid $rank $max_rank $precision)))
+    let max_args = if $max_gib == null { [] } else { [--max-gib $max_gib] }
+    let data_args = if $dataset == null { [] } else { [--dataset $dataset] }
+    (cargo run --release -p rmc-ab-initio --
+        table --grid $grid --total-rank $rank --max-rank $max_rank --precision $precision
+        --out $out ...$data_args ...$max_args)
     $out
 }
 
@@ -82,25 +99,28 @@ export def shard [
     --shards: int                 # number of slabs; defaults to $SLURM_NTASKS (auto-matches --ranks)
     --rank: int                   # shard index; defaults to $SLURM_PROCID (multi-rank srun)
     --rank-table: int = 800       # global SVD budget (in the artifact filename)
+    --max-rank: int = 100         # cap per orbital pair, applied before the budget
+    --dataset: string             # dataset dir, relative to the repo root (default: datasets/LiF)
     --precision: string = "f32"
     --device: string = "cpu"      # "gpu" moves the Fourier fill to the A100s (needs a GPU partition)
     --max-gib: int                # override the per-shard memory guard
 ] {
     let shards = ($shards | default ($env.SLURM_NTASKS? | default 4 | into int))
     let rank = ($rank | default ($env.SLURM_PROCID? | default 0 | into int))
-    let base = (out-base)
-    mkdir $base
-    let out = ($base | path join $"table-n($grid)-r($rank_table)-($precision).rmcvtab")
     cd $ROOT
+    let base = (out-base $dataset)
+    mkdir $base
+    let out = ($base | path join (table-name $grid $rank_table $max_rank $precision))
     let max_args = if $max_gib == null { [] } else { [--max-gib $max_gib] }
+    let data_args = if $dataset == null { [] } else { [--dataset $dataset] }
     # A GPU fill needs the gpu-cuda binary — build/run that exact feature set so it
     # matches what a GPU-partition submission prebuilds (no in-job rebuild).
     # `cuda load` first: libnvrtc is dlopened at run time and cudarc reads
     # $CUDA_PATH, neither of which the batch script provides on its own.
     let feat_args = if $device == "gpu" { cuda load; [--features gpu-cuda --target-dir $CUDA_TARGET_DIR] } else { [] }
     (cargo run --release -p rmc-ab-initio ...$feat_args --
-        table --grid $grid --total-rank $rank_table --precision $precision --device $device
-        --shard $rank --shards $shards --out $out ...$max_args)
+        table --grid $grid --total-rank $rank_table --max-rank $max_rank --precision $precision
+        --device $device --shard $rank --shards $shards --out $out ...$data_args ...$max_args)
     $"($out).shard-($rank)-of-($shards)"
 }
 
@@ -148,6 +168,8 @@ export def mcp [
 export def merge-shards [
     grid: int
     --rank-table: int = 800
+    --max-rank: int = 100         # as in the shard job (part of the file name)
+    --dataset: string             # as in the shard job (local builds: the shards are in it)
     --precision: string = "f32"
     --out: string                 # output path (default: <results-or-datasets>/table-...rmcvtab);
                                   # pass a temp path to merge without clobbering an existing table
@@ -155,9 +177,9 @@ export def merge-shards [
     # Read the shards from — and write the merged table into — the same dir the
     # shard job used (the run's results/ under slurm, else datasets/LiF), so a
     # merge job with the SAME --out-dir as its shard job finds them.
-    let base = (out-base)
-    let table = ($base | path join $"table-n($grid)-r($rank_table)-($precision).rmcvtab")
     cd $ROOT
+    let base = (out-base $dataset)
+    let table = ($base | path join (table-name $grid $rank_table $max_rank $precision))
     let shard_files = (glob $"($table).shard-*-of-*")
     if ($shard_files | is-empty) {
         error make {msg: $"no shard files matching ($table).shard-*-of-*"}
@@ -186,7 +208,8 @@ export def ladder [--rank: int = 800] {
     }
 }
 
-# The untruncated reference table for rank guards (rank 1600).
+# The rank-1600 reference table of the old rank guards: 100 components in every
+# orbital pair, not the uncompressed tensor (see `build`).
 export def reference [grid: int = 20] {
     build $grid --rank 1600
 }

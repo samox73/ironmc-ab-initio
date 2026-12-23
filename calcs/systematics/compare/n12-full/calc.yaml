@@ -1,0 +1,14 @@
+title: ''
+status: open
+question: 'Reference of the comparison of no compression, Tucker, SVD and MCP on 12³: E0 of the uncompressed vertex, one leg of the full devel time. Must agree with systematics.mcp.n12-full (-0.174104 ± 0.000081 eV). Also gives the step rate of the lookup vertex on a full node.'
+run: ironmc cpu run 12 --svd --lookup --table datasets/LiF/mcp-accuracy-n12-full-f32.rmcvtab
+slurm:
+  devel: true
+blocked_by: []
+derived_from: systematics.mcp.n12-full
+opened_at: 2026-12-23T16:38:05+01:00
+closed_at: null
+outcome: null
+notes:
+- noted_at: 2026-12-23T16:38:19+01:00
+  text: 'seed 9, not 8: with the same seed the lookup vertex repeats the trajectory of systematics.mcp.n12-full and the comparison would not be independent'

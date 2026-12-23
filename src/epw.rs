@@ -226,6 +226,16 @@ impl EpmatWp {
         Ok(EpmatWp { nbnd, nrr_k, nmodes, nrr_g, data })
     }
 
+    /// Hash of the tensor values (64-bit FNV-1a over the bit patterns), to tell
+    /// which tensor a shard was built from. Written out here because it is
+    /// stored in files: std's `DefaultHasher` may change between Rust releases.
+    pub fn fingerprint(&self) -> u64 {
+        self.data
+            .iter()
+            .flat_map(|z| [z.re.to_bits(), z.im.to_bits()])
+            .fold(0xcbf2_9ce4_8422_2325, |hash, word| (hash ^ word).wrapping_mul(0x100_0000_01b3))
+    }
+
     /// g_wann(R_e, R_p, mode, n, m). `re ∈ [0,nrr_k)`, `rp ∈ [0,nrr_g)`.
     pub fn g(&self, re: usize, rp: usize, mode: usize, n: usize, m: usize) -> Complex64 {
         let nb = self.nbnd;

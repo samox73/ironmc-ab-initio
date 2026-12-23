@@ -712,3 +712,58 @@ Decision of the day: MCP at rank 32 (fit `mcp-s24-r32`) replaces the SVD tables 
 - Checks on 12³: an MCP run is bit-identical before and after (same E₀ to the last digit, same metadata), and a second leg into the old run dir is accepted; peak memory with the uncompressed table (756 MB) as base is 17 MB with MCP and 767 MB with `--svd`; the rebuilt MCP table is byte-identical; wrapper cases (no table → error, default → MCP, `--svd` → SVD, SVD dir continued without flag → SVD, `--svd` into an MCP dir → refused).
 - Not done: the GPU engine has no MCP path, so `gpu run` still uses the SVD tables. The table file must still be on disk. MCP tables exist only for n = 120. The bias at a non-zero external momentum is untested. The step rate at n = 120 without the SVD arrays in memory is not measured.
 
+## Comparison of no compression, Tucker, SVD and MCP: design, and a first fitted SVD (2026-12-23)
+
+The professor asked for a comparison of the four representations of the short-range vertex in accuracy, cost and statistical resolution. This entry records decisions, corrections, first tools and small tests; the sampler was not changed. Details: performance note, sections on Tucker and on "Compression and implementation".
+
+**Measured.**
+
+- How far each axis of the LiF tensor compresses: only the two lattice-vector axes do (table in the performance note). A sample Tucker file at rank 10 exists (`datasets/LiF/tucker/LiF-tucker-r010.npz`, squared relative error 0.19197).
+- The phonon Wigner-Seitz weights differ between Li and F at 326 of the 725 lattice vectors; the electron weights are the same for all orbital pairs. So a Tucker phonon factor must be tabulated once per atom.
+- An SVD form with one phonon table shared by all orbital pairs, fitted to the contracted vertex on 8³ (alternating least squares, 8 sweeps, not converged): relative Frobenius error over q ≠ 0
+
+| vertex | complex numbers per grid point | Frobenius |
+|---|---|---|
+| fitted SVD, R=16 | 160 | 0.147 |
+| fitted SVD, R=32 | 320 | 0.092 |
+| fitted SVD, R=64 | 640 | 0.046 |
+| SVD, budget 800 | 5600 | 0.068 |
+| MCP, R=32 | 448 | 0.026 |
+
+- Reading: a good part of the advantage of MCP over our SVD is what it is fitted to, not its form. MCP is still better at equal size. No energy was computed, and fits on 8³ look better than they are on finer grids.
+
+**Decided.**
+
+- Every method is compared with raw values (the tensor approximated in the orbital and displacement basis) and with fitted values (least squares to the vertex the engine uses). Raw MCP is the method of Luo, Seshan, Le, Bernardi (arXiv:2611.36608); our MCP so far is a fitted one and not their method.
+- Every method is measured with its native evaluation (the published formula, eigenvectors applied per evaluation) and with the optimised one. This separates the gain of the compression from the gain of the implementation. Native Tucker is measured in the sampler too, not only computed; the native uncompressed sum is too slow for that and only its kernel is timed.
+- The number of legs is fixed before the runs. Stopping when a difference reaches 3 standard errors lets the noise choose the moment and overestimates the bias. An unresolved bias is quoted as |bias| + 2 standard errors.
+- Legs fill the 10 min of the devel QoS. The compressed runs of 2026-12-21 on 12³ lasted 34 to 42 s only because `max_steps` was 2.5e7 per chain.
+
+**Corrected.**
+
+- One Tucker evaluation was given as 96·r² products (r the rank of both lattice-vector axes). That is the native evaluation. With the core contracted once per electron momentum it is about 30·r, for 26·r numbers per grid point. At rank 512 this form is the uncompressed vertex in 171 GiB at n = 120, instead of 738 GiB.
+- The native Tucker tables need 3·r numbers per grid point, not 2·r (one phonon factor per atom).
+
+**Implemented.**
+
+- `table --max-rank <cap>`: the cap of components per orbital pair is a parameter (default 100, the production value). `ironmc tables build`, `shard` and `merge-shards` take `--max-rank` and `--dataset`. The uncompressed table is `ironmc tables build <n> --rank 9872 --max-rank 617`; before, only an example could build it, and rank 1600 meant 100 per pair. A cap other than 100 is part of the file name. Shards record the cap and a hash of the tensor, so a shard of another build is rebuilt and never merged. Old shard files are rebuilt. Checked on 8³: the rank-800 and the uncompressed table are byte-identical to the existing ones, also through two shards.
+- `notebooks/tucker.py`: Tucker fit (HOOI) of the Wannier tensor with separate ranks for the two lattice-vector axes, check of a factor file, and the rebuilt dense tensor as a dataset directory for the table builder.
+- `ironmc cpu run <n> … --lookup` (`src/lookup.rs`): the chosen vertex is evaluated once at every (k, q, ν) and the run reads from that array (96·n⁶ bytes: 0.27 GiB at n = 12, 5.7 at 20). Purpose: the uncompressed reference no longer pays 8192 components per evaluation. Values are kept in f64, so the trajectory is unchanged; reports with and without it are identical on 12³ for the uncompressed table and for MCP. The step rate on a full node is not measured.
+- `examples/mcp_accuracy.rs eval` also takes finished `.rmcvtab` tables; it reproduces the known rows (SVD 800: 0.068 and +1.64 meV).
+- Found with it: Tucker fits are not unique at every rank. Symmetry makes singular values equal in groups. Rank 10 cuts through a group of three on the electron axis, and the fit has several stationary points: squared error 0.19197 (sample file), 0.19195 (new fit) and 0.19180 (continued from the sample file, still falling slowly). The stopping rule (change below 1e-10) ended the sample on a point that is not a minimum. Ranks between groups avoid this; the script lists them.
+
+- Tucker ladder on 8³ (raw, squared error of the Wannier tensor / relative Frobenius error of the contracted vertex / error of the second-order energy E² at Γ in meV):
+
+| phonon rank | same rank on both axes | electron axis exact (512) |
+|---|---|---|
+| 19 | 0.0474 / 0.254 / -1.21 | 0.0319 / 0.201 / -1.02 |
+| 31 | 0.0290 / 0.215 / +10.41 | 0.0167 / 0.145 / +1.13 |
+| 53 | 0.0149 / 0.139 / +2.64 | 0.0079 / 0.092 / -3.85 |
+| 75 | 0.0081 / 0.087 / +3.61 | 0.0057 / 0.067 / -1.94 |
+| 96 | 0.0057 / 0.066 / -0.67 | 0.0046 / 0.054 / -0.96 |
+| 150 | 0.0039 / 0.047 / -1.52 | 0.0031 / 0.043 / -0.99 |
+| 200 | 0.0030 / 0.044 / +0.61 | 0.0023 / 0.040 / -0.52 |
+
+  At rank 512 on both axes the error is 2e-8 and 0.00 meV, so the route is correct. SVD without the per-pair cap: budget 200: 0.207 / +7.89, budget 400: 0.145 / +13.56, budget 800: 0.068 / +1.64, budget 1600: 0.046 / -1.13. Tucker reaches the Frobenius error of SVD 800 at rank 96 on both axes, or at phonon rank 75 with the electron axis exact. The E² error changes sign along the ladder and does not order the ranks; no sampler energy yet.
+
+**Open.** The Supplemental Material of arXiv:2611.36608 (loss weights, training protocol, interpolation of the factors) is not public (neither in the arXiv listing nor in the source package). Without it the raw MCP fit uses weights 1 and Fourier interpolation of the factors, and is our reading of the method, not a reproduction.

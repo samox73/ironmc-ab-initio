@@ -1,5 +1,5 @@
 use rand::{RngExt, SeedableRng};
-use rmc_ab_initio::eph_svd::{DEFAULT_TOL, EphSvd};
+use rmc_ab_initio::eph_svd::{DEFAULT_TOL, EphSvd, MAX_RANK};
 use rmc_ab_initio::epw::{Crystal, EpmatWp, EpwData, Wigner};
 use rmc_ab_initio::vertex_direct::DirectVertex;
 use rmc_ab_initio::vertex_table::{
@@ -27,7 +27,7 @@ fn compressed_lif_vertex_has_no_wiring_errors() {
         eprintln!("skipping: epmatwp is non-finite");
         return;
     }
-    let svd = EphSvd::compress_global(&epmat, DEFAULT_TOL, 300);
+    let svd = EphSvd::compress_global(&epmat, DEFAULT_TOL, MAX_RANK, 300);
     let f64_table = VertexTable::build(
         &epw,
         &crystal,
