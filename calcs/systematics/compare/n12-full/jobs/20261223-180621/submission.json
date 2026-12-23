@@ -1,0 +1,11 @@
+{
+  "job_id": "9104348",
+  "submitted_at": "2026-12-23T18:06:37+01:00",
+  "commit": "e198e1c",
+  "dirty": false,
+  "config": "config.yaml",
+  "config_sha256": "361193c5b370a0885fa0d12aa5ba1253e6b208be4e907802365651309dd81df7",
+  "body": "ironmc cpu run 12 --svd --lookup --table datasets/LiF/mcp-accuracy-n12-full-f32.rmcvtab",
+  "points": null,
+  "after": null
+}

@@ -1,0 +1,24 @@
+{
+  "code": "e198e1c07+ironmc-8eb2d96d9",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/gpfs/data/fs72870/samuel_soap/ironmc-ab-initio/calcs/systematics/compare/n12-full/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.1739666157055501,
+      "stderr": 0.000029877041589036098
+    },
+    "mean_order": {
+      "mean": 50.584422371875,
+      "stderr": 0.02369618629431928
+    },
+    "sign": {
+      "mean": 0.9558694394746095,
+      "stderr": 0.0003026263766018673
+    },
+    "steps_done": 51200000000
+  },
+  "steps_done": 51200000000,
+  "steps_per_sec": 100699899.6288104,
+  "wall_secs": 508.441420386
+}
