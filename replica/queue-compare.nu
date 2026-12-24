@@ -47,7 +47,7 @@ def main [] {
     let missing = ($fits | append $runs | each {|c|
         let files = (inputs $c.run)
         if ($c.blocked_by | is-empty) { $files } else { $files | where $it =~ '-full-f32.rmcvtab$' }
-    } | flatten | uniq | where {|f| not ($f | path exists) })
+    } | flatten | append datasets/LiF/out/LiF.epmatwp | uniq | where {|f| not ($f | path exists) })
     if ($missing | is-not-empty) {
         error make {msg: $"nothing queued, missing: ($missing | str join ', '): run `make upload-compare-replica` on the laptop"}
     }

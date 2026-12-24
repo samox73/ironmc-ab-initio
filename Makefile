@@ -4,7 +4,7 @@
 #   make upload-epw   send the EPW e-ph tensor (datasets/LiF/out/*.epmatwp) to VSC-5
 #   make upload-mcp   send the inputs of the MCP accuracy test on the 12³ grid to VSC-5
 #   make upload-compare  send the vertices of calcs/systematics/compare (12³ grid) to VSC-5
-#   make upload-compare-replica  the same for the cluster `replica` (~/rmc/ironmc-ab-initio)
+#   make upload-compare-replica  the same for the cluster `replica` (/data/recker/rmc/ironmc-ab-initio)
 #   make download-replica        fetch what `make download` does, from replica
 #   make mount-vsc    sshfs-mount VSC-5's runs/ archive at ./runs-vsc (unmount-vsc to undo)
 #   make build-vsc    release build tuned for the VSC-5 zen3 nodes
@@ -27,7 +27,7 @@ VSC_HOST           := samuel_soap@vsc5.vsc.ac.at
 VSC_PORT           := 27
 VSC_SSHFS_OPTIONS  := ServerAliveInterval=15,ServerAliveCountMax=3
 REPLICA            := recker@replica.mpi.univie.ac.at
-REPLICA_REPO       := rmc/ironmc-ab-initio
+REPLICA_REPO       := /data/recker/rmc/ironmc-ab-initio
 
 .DEFAULT_GOAL := download
 
@@ -78,9 +78,9 @@ upload-compare:
 	ssh -S none -p $(VSC_PORT) $(VSC_HOST) mkdir -p $$dest
 	rsync -avP --relative -e 'ssh -S none -p $(VSC_PORT)' ...($$files | each {|f| $$"datasets/LiF/./($$f)" }) $$"$(VSC_HOST):($$dest)/"
 
-# replica also needs the two tables that `make upload-mcp` sent to VSC-5.
+# replica also needs the EPW tensor and the two tables that `make upload-mcp` sent to VSC-5.
 upload-compare-replica:
-	@let files = ("$(COMPARE_FILES) mcp-accuracy-n12-full-f32.rmcvtab mcp-accuracy-n12-r800-f32.rmcvtab" | split row " ") | each {|p| glob $$"datasets/LiF/($$p)" } | flatten | path relative-to ("datasets/LiF" | path expand)
+	@let files = ("$(COMPARE_FILES) out/LiF.epmatwp mcp-accuracy-n12-full-f32.rmcvtab mcp-accuracy-n12-r800-f32.rmcvtab" | split row " ") | each {|p| glob $$"datasets/LiF/($$p)" } | flatten | path relative-to ("datasets/LiF" | path expand)
 	ssh $(REPLICA) test -d $(REPLICA_REPO)/datasets/LiF
 	rsync -avP --relative ...($$files | each {|f| $$"datasets/LiF/./($$f)" }) "$(REPLICA):$(REPLICA_REPO)/datasets/LiF/"
 

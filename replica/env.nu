@@ -1,8 +1,8 @@
 # Environment for submitting on the cluster `replica`; its nu shell does not load
 # the slurm module. In every new shell there:
 #
-#   source-env ~/rmc/ironmc-ab-initio/replica/env.nu
-#   use ~/rmc/ironmc-ab-initio/nu/ironmc
+#   source-env /data/recker/rmc/ironmc-ab-initio/replica/env.nu
+#   use /data/recker/rmc/ironmc-ab-initio/nu/ironmc
 #
 # $env.DATA is the directory with both checkouts, as on VSC-5. Values of
 # `module show slurm/23.11.4`, 2026-12-24.

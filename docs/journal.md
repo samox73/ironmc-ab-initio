@@ -801,6 +801,7 @@ Goal: compare the four representations of the short-range vertex in accuracy, co
 **Second cluster, `replica` (2026-12-24).** SSH access to VSC-5 is closed until 28 December and again from 30 December, so all calculations of the comparison also run on the group's own nodes.
 
 - `nu/ironmc/slurm.nu`: the queue map has the entries `replica-epyc`, `replica-xeon` and `spoodie05`, and per entry the nodes, the cores and the threads slurm counts per core. The QoS line is left out where there is none. The job script for VSC-5 is unchanged (compared before and after).
+- Both checkouts are in `/data/recker/rmc/`, a network drive that every node mounts, because large directories do not belong in home. `make upload-compare-replica` brings all inputs, the EPW tensor included.
 - `replica/`: `env.nu`, `setup.nu`, `queue-compare.nu`. The queue script was run against a fake `sbatch`: 36 submissions (4 fits, 22 runs whose vertex exists, 10 behind their fit), all configs accepted, a second start submits nothing.
 - Calculations `systematics.compare-replica.*`: the 31 runs of `systematics.compare` and a second uncompressed reference, with other seeds (+100), one chain per core and 5.12e10 steps in total, as many as the reference on VSC-5. Decided before any result: both sets are averaged, whatever they show. `fits.compare-n12-replica.*`: ten of the twelve fits, spread over four nodes; the other two exist.
 - Decided before any result: the accuracy bar for the cost comparison is |bias| + 2σ < 1 meV; the cost runs on `replica` are made on spoodie05 (2× Xeon Gold 6248).
