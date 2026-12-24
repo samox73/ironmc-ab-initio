@@ -491,4 +491,50 @@ logarithmic grid, which removes the bursts of very short blocks at each leg star
 dumps to one HDF5 file with one row per batch. The analysis is
 \texttt{notebooks/statistics.ipynb}.
 
+\section{How many steps a run needs on each grid}
+\label{sec:steps}
+
+For a stationary chain much longer than its autocorrelation time the statistical error of
+$E_0$ after $N$ steps in total (all chains) is
+\begin{equation}
+  \sigma = \frac{C_n}{\sqrt{N}},
+\end{equation}
+with a constant $C_n$ that depends on the grid $n^3$ and on $\tau$, but not on the number
+of chains or the machine. A larger grid has a lower $E_0$ and a higher mean order
+$\langle m\rangle$, so its chain decorrelates more slowly, counted in steps, and $C_n$
+grows. The same $N$ therefore gives a larger error on a larger grid. Measured at
+$\tau=240~\mathrm{eV}^{-1}$ from finished runs of several
+code versions, among them runs before and after delayed acceptance, which shows no
+difference beyond the scatter ($C_n=\sigma\sqrt{N}$ is only as well known as $\sigma$,
+some per cent):
+
+\begin{center}
+\begin{tabular}{rrrrl}
+$n$ & $\langle m\rangle$ & $C_n$ [eV] & $N$ for $\sigma=0.06$~meV & runs \\
+\hline
+12  & 50.6  & 6.4  & $1.1\times10^{10}$ & 5, between 6.3 and 6.8 \\
+40  & 95.6  & 16.3 & $7.4\times10^{10}$ & 2 with the same seed, so one value \\
+120 & 108.2 & 18.1 & $9.1\times10^{10}$ & 3 at $\Gamma$, between 17.8 and 18.5 \\
+\end{tabular}
+\end{center}
+
+From $40^3$ to $120^3$ a run needs only $1.2$ times the steps, because the mean order is
+nearly saturated; from $12^3$ to $40^3$ it needs $6.5$ times. On top of that a step costs
+more time on a larger grid, but this changes the duration of a run and not its error.
+
+Rule for comparing representations of the vertex: all representations on one grid get the
+same $N$, and $N$ is set by the grid. It is fixed before the runs from the table and is
+never changed because of a result. For the comparison across grids
+$N=9.6\times10^{10}$ on every grid: $\sigma\approx0.058$~meV at $120^3$ and less on the
+smaller ones. A fixed time instead of a fixed $N$ would give slow representations a larger
+error, and it would make the error depend on the machine. The error quoted for a result is
+always the measured one, not $C_n/\sqrt{N}$.
+
+This concerns the statistical error only. The initial transient is a separate matter: it
+biases a run by about its share of the chain, whatever $N$ is. The order at $40^3$ settles after
+$\sim2.5\times10^{5}$ cycles (above), i.e.\ $2.5\times10^{6}$ steps, more than the usual
+warmup of $4\times10^{5}$ steps. New runs on $20^3$ and larger therefore use $3\times10^{6}$
+warmup steps per chain. With one chain per core on nodes of $24$ to $40$ cores a chain is
+at least $2.4\times10^{9}$ steps long, so this costs $0.1\,\%$ of the run.
+
 \end{document}

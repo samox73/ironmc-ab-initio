@@ -13,6 +13,7 @@ This repository is the ab-initio LiF polaron engine (`rmc-ab-initio`) plus its r
 - `notebooks/` - analysis runbooks (E₀ extrapolation, dispersion/mass, run statistics); their Python environment is `pyproject.toml` + `uv.lock` (`uv sync`, `uv run …`).
 - `docs/` - `calculations.md` (the calculation workflow), `journal.md` (implementation and results log), `latex/` (methodology notes, glossary, symmetry-paths note; one directory per document).
 - `vsc5/` - cluster installation.
+- `replica/` - the same for the group's cluster `replica`: environment, setup, queue script (docs/calculations.md, "The cluster `replica`").
 
 ## Framework changes
 

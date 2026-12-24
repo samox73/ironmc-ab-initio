@@ -291,6 +291,12 @@ standard error, is Student-distributed once the block is stationary. The needed 
 the end of the last block that fails (Bonferroni-corrected). Valid for any autocorrelation
 time because only the independence of chains is used.
 
+\term{Error constant $C_n$} $C_n=\sigma\sqrt{N}$, with $\sigma$ the statistical error of
+$E_0$ and $N$ the total number of steps. Depends on the grid $n^3$ and on $\tau$, not on the
+machine or the number of chains. It says how many steps a run needs:
+$N=(C_n/\sigma)^2$. Measured at $\tau=240~\mathrm{eV}^{-1}$: 6.4~eV ($n=12$), 16.3~eV
+($n=40$), 18.1~eV ($n=120$).
+
 \term{Split-$\hat R$} Rank-normalized Gelman--Rubin statistic comparing between-chain and
   within-chain variance, each chain split in halves. Applied to per-chain batch means;
   values below $1.01$ indicate the chains sample the same distribution. For a stationary

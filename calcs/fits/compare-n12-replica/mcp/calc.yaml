@@ -1,0 +1,13 @@
+title: '12³ fits on replica: mcp-r16-seed0, mcp-r16-seed1, mcp-r16-seed2, mcp-r64-seed0'
+status: open
+question: The same fits as fits.compare-n12, spread over nodes of replica.
+run: ironmc fits compare --only [mcp-r16-seed0 mcp-r16-seed1 mcp-r16-seed2 mcp-r64-seed0]
+slurm:
+  partition: replica-xeon
+  time: 48:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-24T12:10:54+01:00
+closed_at: null
+outcome: null
+notes: []

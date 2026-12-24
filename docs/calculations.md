@@ -29,7 +29,7 @@ An array job is one calculation. Its points are `slurm.array_dirs` in `calc.yaml
 |---|---|
 | `title`, `question` | what the calculation is for |
 | `run` | the in-job command, e.g. `ironmc cpu run 40`. No `--config`: the config is the file beside it. |
-| `slurm` | submission options: `partition`, `devel`, `ranks`, `time`, `cpus`, `array_dirs`, `commit_hash`, `rounds`. Omitted ones take the defaults in `nu/ironmc/slurm.nu` (`SUBMIT_DEFAULTS`). |
+| `slurm` | submission options: `partition`, `devel`, `ranks`, `time`, `cpus`, `array_dirs`, `commit_hash`, `rounds`. `cpus` defaults to the cores of a node of the partition. Omitted ones take the defaults in `nu/ironmc/slurm.nu` (`SUBMIT_DEFAULTS`). |
 | `status` | `open` or `closed`. "active" (open with at least one submission) is derived, not stored. |
 | `blocked_by` | ids that should be closed first (`calc start` warns) |
 | `derived_from` | the calculation this one was forked from |
@@ -96,11 +96,23 @@ Both machines are git checkouts of the same repository (and of the framework bes
 
 A submission from a checkout with uncommitted changes to tracked files is allowed (provisional runs while prototyping). `submission.json` then has `dirty: true` and the binary's version string ends in `-dirty`.
 
-Two make targets move what git ignores:
+Make targets move what git ignores:
 
 - `make download` fetches `*.h5`, `*.npz` and `*.out` under `calcs/` from the cluster. It never transfers a tracked file.
 - `make upload-epw` sends `datasets/LiF/out/*.epmatwp` to the cluster, the one input the table builds need that git does not carry.
 - `make upload-compare` sends the 12³ vertices of `calcs/systematics/compare` (tables and fitted vertices, all gitignored) and the vertex dump that `ironmc fits compare` reads. That command needs a Python environment on the cluster at `$DATA/fit-env` with torch, numpy and numba.
+- `make upload-compare-replica` and `make download-replica` do the same for `replica`.
+
+## The cluster `replica`
+
+The nodes of the group (login `replica`) run the same calculations with the same commands. Differences to VSC-5:
+
+- Both checkouts sit in `~/rmc/`, and `$env.DATA` is that directory. In every new shell: `source-env ~/rmc/ironmc-ab-initio/replica/env.nu`, then `use ~/rmc/ironmc-ab-initio/nu/ironmc`. `replica/setup.nu` makes a fresh clone ready (tensor, Python environment, build).
+- `partition` is one of `replica-epyc` (24 cores), `replica-xeon` (32) and `spoodie05` (40), see `ironmc slurm partitions`. The first two stand for several equal nodes. There is no QoS (`devel` is refused) and no walltime limit.
+- Runs have `chains` equal to the cores of the node. With more chains than cores the extra ones start only when others have finished, so a job that stops at its walltime would leave them empty.
+- Checkpoints are written at the end of a leg. A node that reboots loses the running leg.
+- A calculation belongs to one cluster, because its results directory is continued from there. The same run on the other cluster is a calculation of its own, with another seed.
+- GitHub cannot be pushed to from there. Commit the results on `replica` and pull them on the laptop: `git pull recker@replica.mpi.univie.ac.at:rmc/ironmc-ab-initio <branch>`, then `git push`.
 
 ## `runs/`
 

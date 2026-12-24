@@ -1,0 +1,14 @@
+title: '12³: fitted tucker, rank 49, on replica'
+status: open
+question: Same as the calculation of this name in systematics.compare, independent chains; 5.12e10 steps in total.
+run: ironmc cpu run 12 --svd --vertex datasets/LiF/shared-fits/tucker-n12-s24-r49-g12.bin --table datasets/LiF/mcp-accuracy-n12-full-f32.rmcvtab
+slurm:
+  partition: replica-xeon
+  time: 04:00:00
+blocked_by:
+- fits.compare-n12-replica.tucker-r49
+derived_from: null
+opened_at: 2026-12-24T12:10:55+01:00
+closed_at: null
+outcome: null
+notes: []

@@ -714,7 +714,7 @@ Decision of the day: MCP at rank 32 (fit `mcp-s24-r32`) replaces the SVD tables 
 
 ## Comparison of no compression, Tucker, SVD and MCP: design, and a first fitted SVD (2026-12-23)
 
-The professor asked for a comparison of the four representations of the short-range vertex in accuracy, cost and statistical resolution. This entry records decisions, corrections, first tools and small tests; the sampler was not changed. Details: performance note, sections on Tucker and on "Compression and implementation".
+Goal: compare the four representations of the short-range vertex in accuracy, cost and statistical resolution. This entry records decisions, corrections, first tools and small tests; the sampler was not changed. Details: performance note, sections on Tucker and on "Compression and implementation".
 
 **Measured.**
 
@@ -797,3 +797,11 @@ The professor asked for a comparison of the four representations of the short-ra
 **Queued before the cluster closed (2026-12-23 to 28).** SSH access to VSC-5 was closed over the holidays, uploads included, so the 12³ vertices are built there from the Wannier tensor: `ironmc fits prepare` (calculation `tables.compare-n12`), then the fits, then one accuracy run per vertex, chained by `vsc5/queue-compare.nu`. The Tucker fit made twice differs by 5e-15 in the rebuilt tensor; the SVD tables and the vertex dump are byte-identical.
 
 **Open.** The Supplemental Material of arXiv:2611.36608 (loss weights, training protocol, interpolation of the factors) is not public (neither in the arXiv listing nor in the source package). Without it the raw MCP fit uses weights 1 and Fourier interpolation of the factors, and is our reading of the method, not a reproduction.
+
+**Second cluster, `replica` (2026-12-24).** SSH access to VSC-5 is closed until 28 December and again from 30 December, so all calculations of the comparison also run on the group's own nodes.
+
+- `nu/ironmc/slurm.nu`: the queue map has the entries `replica-epyc`, `replica-xeon` and `spoodie05`, and per entry the nodes, the cores and the threads slurm counts per core. The QoS line is left out where there is none. The job script for VSC-5 is unchanged (compared before and after).
+- `replica/`: `env.nu`, `setup.nu`, `queue-compare.nu`. The queue script was run against a fake `sbatch`: 36 submissions (4 fits, 22 runs whose vertex exists, 10 behind their fit), all configs accepted, a second start submits nothing.
+- Calculations `systematics.compare-replica.*`: the 31 runs of `systematics.compare` and a second uncompressed reference, with other seeds (+100), one chain per core and 5.12e10 steps in total, as many as the reference on VSC-5. Decided before any result: both sets are averaged, whatever they show. `fits.compare-n12-replica.*`: ten of the twelve fits, spread over four nodes; the other two exist.
+- Decided before any result: the accuracy bar for the cost comparison is |bias| + 2σ < 1 meV; the cost runs on `replica` are made on spoodie05 (2× Xeon Gold 6248).
+- Steps per grid (error-analysis note, last section): σ√N is 6.4 eV on 12³, 16.3 on 40³ and 18.1 on 120³. The comparison across grids gets 9.6e10 steps per run on every grid, enough for 0.06 meV at 120³, and 3e6 warmup steps per chain.

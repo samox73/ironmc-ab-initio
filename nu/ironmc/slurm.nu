@@ -1,5 +1,5 @@
-# Slurm on VSC-5: the queue map, job inspection, and the engine that turns a
-# calculation into a batch job.
+# Slurm on VSC-5 and on the group's cluster `replica`: the queue map, job
+# inspection, and the engine that turns a calculation into a batch job.
 #
 #   ironmc slurm targets        # what can be a calculation's `run`
 #   ironmc slurm queue          # your queued/running jobs
@@ -34,22 +34,33 @@
 use common.nu [ROOT config-path]
 use cuda.nu
 
-# VSC-5 queue map (gitlab.tuwien.ac.at vsc5_queues.md, fetched 2026-09-07).
+# Queue map. `partition` is the name used in calculations, `nodes` what sbatch
+# gets as --partition (a list: slurm takes whichever is free). `cores` is the
+# default of `cpus`; `threads` is how many CPUs slurm counts per core.
+#
+# VSC-5 (zen*): gitlab.tuwien.ac.at vsc5_queues.md, fetched 2026-09-07. replica:
+# `scontrol show partition` and `lscpu`, 2026-12-24; no QoS, no walltime limit.
+# Its nodes differ, so an entry holds nodes of one kind only: a run has one chain
+# per core. There $env.DATA is set by replica/env.nu.
 export const PARTITIONS = [
-    [partition, default_qos, devel_qos, max_walltime, gpus, description];
-    [zen3_0512, zen3_0512, zen3_0512_devel, "72:00:00", 0, "default, 512 GB"]
-    [zen3_1024, zen3_1024, null, "72:00:00", 0, "high memory, 1 TB"]
-    [zen3_2048, zen3_2048, null, "72:00:00", 0, "higher memory, 2 TB"]
-    [zen2_0256_a40x2, zen2_0256_a40x2, null, "72:00:00", 2, "GPU, 2× A40"]
-    [zen3_0512_a100x2, zen3_0512_a100x2, zen3_0512_a100x2_devel, "72:00:00", 2, "GPU, 2× A100"]
+    [partition, nodes, default_qos, devel_qos, max_walltime, gpus, cores, threads, description];
+    [zen3_0512, zen3_0512, zen3_0512, zen3_0512_devel, "72:00:00", 0, 128, 2, "VSC-5 default, 512 GB"]
+    [zen3_1024, zen3_1024, zen3_1024, null, "72:00:00", 0, 128, 2, "VSC-5 high memory, 1 TB"]
+    [zen3_2048, zen3_2048, zen3_2048, null, "72:00:00", 0, 128, 2, "VSC-5 higher memory, 2 TB"]
+    [zen2_0256_a40x2, zen2_0256_a40x2, zen2_0256_a40x2, null, "72:00:00", 2, 128, 2, "VSC-5 GPU, 2× A40"]
+    [zen3_0512_a100x2, zen3_0512_a100x2, zen3_0512_a100x2, zen3_0512_a100x2_devel, "72:00:00", 2, 128, 2, "VSC-5 GPU, 2× A100"]
+    [replica-epyc, "na,mg,amd", null, null, null, 0, 24, 2, "replica: na, mg, cl, s, si, p; EPYC 7402P, 24 cores, 500 GB"]
+    [replica-xeon, "ipa,spoodie02,spoodie04", null, null, null, 0, 32, 1, "replica: ipa, spoodie02, spoodie04; 2× Xeon Gold 6130, 32 cores, 375 GB"]
+    [spoodie05, spoodie05, null, null, null, 0, 40, 1, "replica: 2× Xeon Gold 6248, 40 cores, 750 GB"]
 ]
 
 const DEVEL_WALLTIME = "00:10:00"
 
 # A submission's options and their defaults: the record `submit-text` takes,
-# and (minus the per-submission keys) the `slurm:` block of a calc.yaml.
+# and (minus the per-submission keys) the `slurm:` block of a calc.yaml. `cpus`
+# null means the cores of one node of the partition.
 export const SUBMIT_DEFAULTS = {
-    time: "04:00:00", partition: "zen3_0512", devel: false, cpus: 128, ranks: 1,
+    time: "04:00:00", partition: "zen3_0512", devel: false, cpus: null, ranks: 1,
     job_name: null, commit_hash: null, out_dir: null, array_dirs: null,
     config: null, after: null, chain: false, dry_run: false
 }
@@ -68,7 +79,7 @@ def partition-completions [] {
 }
 
 # Namespaces whose commands can be dispatched as jobs.
-const NAMESPACES = [tables ladder gates test bench qe cpu gpu dispersion]
+const NAMESPACES = [tables ladder gates test bench qe cpu gpu dispersion fits]
 
 # Dispatchable targets, discovered from scope with their signatures, so the
 # list stays current automatically.
@@ -337,7 +348,6 @@ export def submit-text [
     let time = $o.time
     let partition = $o.partition
     let devel = $o.devel
-    let cpus = $o.cpus
     let ranks = $o.ranks
     let job_name = $o.job_name
     let commit_hash = $o.commit_hash
@@ -357,7 +367,7 @@ export def submit-text [
         error make {msg: "the job must not contain single quotes — nu string literals can use double quotes instead"}
     }
     if ($env.DATA? | is-empty) {
-        error make {msg: "submit needs $env.DATA (the VSC-5 shared filesystem) — run it on the cluster"}
+        error make {msg: "submit needs $env.DATA (the directory that holds both checkouts) — run it on the cluster; on replica first `source-env replica/env.nu`"}
     }
     # The charset keeps the path safe to embed unquoted in job.sh and #SBATCH
     # directives.
@@ -397,9 +407,11 @@ export def submit-text [
         error make {msg: $"unknown partition ($partition); see `ironmc slurm partitions`"}
     }
     let row = ($row | first)
+    let cpus = ($o.cpus | default $row.cores)
 
-    # VSC-5 QoS is partition-determined (default QoS = partition name), so
-    # there is no separate --qos knob; --devel picks the devel variant.
+    # The QoS is partition-determined (default QoS = partition name), so
+    # there is no separate --qos knob; --devel picks the devel variant. replica
+    # has none (null).
     let qos = if $devel {
         if $row.devel_qos == null {
             error make {msg: $"partition ($partition) has no devel QoS — only zen3_0512 and zen3_0512_a100x2 do"}
@@ -499,13 +511,13 @@ export def submit-text [
     }
     let ranks_per_node = if $ranks > 1 { ($ranks // $nodes) } else { 1 }
     let ntasks = $ranks
-    # Slurm counts hardware threads, two per core: --cpus-per-task=128 is 64
-    # cores, and an srun step cannot leave them. A CPU task therefore requests
-    # two threads per core of `cpus`, and rayon runs one thread per core.
+    # Slurm counts hardware threads, two per core on VSC-5: --cpus-per-task=128 is
+    # 64 cores, and an srun step cannot leave them. A CPU task therefore requests
+    # all threads of its `cpus` cores, and rayon runs one thread per core.
     # Measured 2026-12-16 (n = 120, one node, 128 chains): 5.09e6 steps/s on 128
     # threads, 6.09e6 on 256; 256 chains on 256 threads are slower (4.62e6).
     let cpus_per_task = if $row.gpus == 0 {
-        2 * $cpus
+        $row.threads * $cpus
     } else if $ranks > 1 { $cpus // $ranks_per_node } else { $cpus }
     let rayon_threads = if $row.gpus == 0 { $cpus | into string } else { "${SLURM_CPUS_PER_TASK:-128}" }
     # The GPU count is a per-partition constant (queue map above). VSC-5's
@@ -533,13 +545,13 @@ export def submit-text [
     let lines = ([
         "#!/bin/bash"
         $"#SBATCH --job-name=($name)"
-        $"#SBATCH --partition=($partition)"
-        $"#SBATCH --qos=($qos)"
+        $"#SBATCH --partition=($row.nodes)"
+        (if $qos != null { $"#SBATCH --qos=($qos)" })
         $"#SBATCH --time=($time)"
         $"#SBATCH --nodes=($nodes)"
         $"#SBATCH --ntasks=($ntasks)"
         $"#SBATCH --cpus-per-task=($cpus_per_task)"
-    ] | append $gpu_directives
+    ] | compact | append $gpu_directives
       | append $array_directives
       | append [
         $"#SBATCH --output=($jobdir)/($output_file)"
