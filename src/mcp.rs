@@ -12,7 +12,8 @@
 //! - `notebooks/mcp_fit.py apply`, read by [`McpTable::load_raw`]: factors on
 //!   the grid of a vertex dump (accuracy tests, `examples/mcp_accuracy.rs`);
 //! - [`McpTable::build`]: a table on any grid from a [`SmoothFit`], the
-//!   production route (`mcp-table` subcommand).
+//!   production route (`mcp-table` subcommand);
+//! - [`RawMcp`]: a fit of the uncompressed tensor, tabulated on any grid.
 //!
 //! `build` in formulas. The electron factors are Fourier series in the
 //! orbital basis, with U the CBM eigenvector and R lattice vectors:
@@ -31,7 +32,7 @@
 //! degeneracies. h_k is tabulated once for k ∈ K.
 
 use crate::epw::{Crystal, EpmatWp, EpwData, Wigner};
-use crate::factors::{FactorModel, ShortVertex};
+use crate::factors::{FactorModel, NativeMcp, ShortVertex};
 use crate::longrange::{g_long_cart, project_cartesian_branches, quantized_eigenvectors};
 use crate::reconstruct::{RY_TO_EV, interpolate_d_polar, phase};
 use crate::vertex_table::{VertexTable, read_complex_f32};
@@ -47,7 +48,7 @@ use std::time::Instant;
 
 type Cf = Complex64;
 type C32 = Complex<f32>;
-type BuildResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+pub(crate) type BuildResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// File of a table: magic, then grid_n, nmodes, rank as u64, then `etab` and
 /// `ptab` as little-endian f32 pairs.
@@ -144,8 +145,80 @@ fn dot_split_lanes(hr: &[f64], hi: &[f64], pr: &[f64], pi: &[f64]) -> Cf {
     Cf::new(re, im)
 }
 
-fn le_bytes(values: &[Complex<f32>]) -> Vec<u8> {
+pub(crate) fn le_bytes(values: &[Complex<f32>]) -> Vec<u8> {
     values.iter().flat_map(|z| [z.re.to_le_bytes(), z.im.to_le_bytes()]).flatten().collect()
+}
+
+/// A compressed form whose phonon factors are solved for each q against the
+/// uncompressed vertex, given its electron factors on the grid: MCP here, the
+/// fitted SVD and Tucker forms in [`crate::fitted`].
+pub(crate) trait PhononSolve: Sync {
+    /// Length of a design row D_k.
+    fn columns(&self) -> usize;
+    /// Numbers stored per q.
+    fn width(&self) -> usize;
+    /// Electron momenta needed to fix the unknowns.
+    fn min_momenta(&self) -> usize;
+    /// D_k(q), with `kp` the flat index of k+q: g_S(k,q,ν) ≈ Σ_c D_k[c] d(c,ν).
+    fn row(&self, base: &VertexTable, k: usize, kp: usize, d: &mut [Cf]);
+    /// Solve for the stored numbers `out` of one q, from the upper triangle of
+    /// Σ_k D_k† D_k, from Σ_k D_k† g_S `[c][ν]`, and E `[ν][a]`. `None` if the
+    /// normal matrix is not positive definite.
+    fn solve(&self, gram: &[Cf], rhs: &[Cf], evec: &[Cf], out: &mut [C32]) -> Option<()>;
+}
+
+/// Solution of the normal equations with the ridge of `mcp_fit.py`; `gram` is
+/// `dim`² with the upper triangle filled, `rhs` has `dim` rows.
+pub(crate) fn solve_normal(gram: &[Cf], rhs: &[Cf], dim: usize) -> Option<DMatrix<Cf>> {
+    let ridge = RIDGE * (0..dim).map(|i| gram[i * dim + i].re).sum::<f64>() / dim as f64;
+    let matrix = DMatrix::from_fn(dim, dim, |i, l| {
+        if i == l {
+            gram[i * dim + i] + ridge
+        } else if i < l {
+            gram[i * dim + l]
+        } else {
+            gram[l * dim + i].conj()
+        }
+    });
+    Some(matrix.cholesky()?.solve(&DMatrix::from_row_slice(dim, rhs.len() / dim, rhs)))
+}
+
+/// MCP for given electron factors (`etab` layout): d = (b, b̃).
+struct McpSolve<'a> {
+    etab: &'a [C32],
+    rank: usize,
+    nmodes: usize,
+}
+
+impl PhononSolve for McpSolve<'_> {
+    fn columns(&self) -> usize {
+        2 * self.rank
+    }
+    fn width(&self) -> usize {
+        2 * self.rank * self.nmodes
+    }
+    fn min_momenta(&self) -> usize {
+        2 * self.rank
+    }
+    fn row(&self, _base: &VertexTable, k: usize, kp: usize, d: &mut [Cf]) {
+        let (rank, dim) = (self.rank, 2 * self.rank);
+        let factor = |k: usize, i: usize| f64c(self.etab[k * dim + i]);
+        for gamma in 0..rank {
+            d[gamma] = factor(kp, 2 * gamma).conj() * factor(k, 2 * gamma + 1);
+            d[rank + gamma] = factor(kp, 2 * gamma + 1).conj() * factor(k, 2 * gamma);
+        }
+    }
+    fn solve(&self, gram: &[Cf], rhs: &[Cf], _evec: &[Cf], out: &mut [C32]) -> Option<()> {
+        let rank = self.rank;
+        let solution = solve_normal(gram, rhs, 2 * rank)?;
+        for (nu, out) in out.chunks_exact_mut(2 * rank).enumerate() {
+            for gamma in 0..rank {
+                out[2 * gamma] = f32c(solution[(gamma, nu)]);
+                out[2 * gamma + 1] = f32c(solution[(rank + gamma, nu)]);
+            }
+        }
+        Some(())
+    }
 }
 
 /// What [`McpTable::build`] needs besides the fit.
@@ -210,11 +283,11 @@ impl BuildInputs<'_> {
         (h_re, h_im)
     }
 
-    /// Relative Frobenius error of `table` against the direct vertex, over
+    /// Relative Frobenius error of `kernel` against the direct vertex, over
     /// `samples` electron momenta with 32 phonon momenta q ≠ 0 each, all
     /// pseudo-random on the grid. Unlike the residual of the solve, this
     /// includes momenta the phonon factors were not solved on.
-    pub fn direct_error(&self, table: &McpTable, samples: usize) -> f64 {
+    pub fn direct_error(&self, kernel: &dyn ShortVertex, samples: usize) -> f64 {
         let (epw, base) = (self.epw, self.base);
         let (nb, nm, nrp, nk) = (epw.nbnd, epw.nmodes, epw.nrr_g, base.len());
         let (error, norm) = (0..samples)
@@ -249,7 +322,7 @@ impl BuildInputs<'_> {
                     for nu in 0..nm {
                         let target: Cf =
                             (0..nm).map(|a| cart[a] * evec[nu * nm + a]).sum::<Cf>() * RY_TO_EV;
-                        error += (table.short(k, kp, q, nu) - target).norm_sqr();
+                        error += (kernel.short(base, k, kp, q, nu) - target).norm_sqr();
                         norm += target.norm_sqr();
                     }
                 }
@@ -259,20 +332,19 @@ impl BuildInputs<'_> {
         (error / norm).sqrt()
     }
 
-    /// (b, b̃) for the phonon momenta `q0..`, one per `nmodes*rank*2` entries
-    /// of `rows` (the `ptab` layout).
+    /// The phonon factors of `form` for the phonon momenta `q0..`, one per
+    /// `form.width()` entries of `rows`.
     fn solve_block(
         &self,
-        etab: &[Complex<f32>],
-        rank: usize,
+        form: &dyn PhononSolve,
         ks: &[usize],
         (h_re, h_im): (&[f64], &[f64]),
         q0: usize,
         rows: &mut [Complex<f32>],
     ) -> Result<(), String> {
         let (epw, base) = (self.epw, self.base);
-        let (nb, nm, nrp, nkk, dim) = (epw.nbnd, epw.nmodes, epw.nrr_g, ks.len(), 2 * rank);
-        let nq = rows.len() / (nm * dim);
+        let (nb, nm, nrp, nkk, dim) = (epw.nbnd, epw.nmodes, epw.nrr_g, ks.len(), form.columns());
+        let nq = rows.len() / form.width();
         let zero = Cf::new(0.0, 0.0);
 
         // Phases e^{2πi q·Rp} and quantised eigenvectors E[ν][a] per q.
@@ -321,7 +393,6 @@ impl BuildInputs<'_> {
             }
         }
 
-        let factor = |k: usize, i: usize| f64c(etab[k * dim + i]);
         let (mut d, mut target) = (vec![zero; dim], vec![zero; nm]);
         for j in 0..nq {
             let q = q0 + j;
@@ -329,10 +400,7 @@ impl BuildInputs<'_> {
             let (mut gram, mut rhs) = (vec![zero; dim * dim], vec![zero; dim * nm]);
             for (kk, &k) in ks.iter().enumerate() {
                 let kp = base.wrap_add(k, q);
-                for gamma in 0..rank {
-                    d[gamma] = factor(kp, 2 * gamma).conj() * factor(k, 2 * gamma + 1);
-                    d[rank + gamma] = factor(kp, 2 * gamma + 1).conj() * factor(k, 2 * gamma);
-                }
+                form.row(base, k, kp, &mut d);
                 let bra = &base.cbm_evec[kp * nb..(kp + 1) * nb];
                 target.fill(zero);
                 for a in 0..nm {
@@ -352,28 +420,97 @@ impl BuildInputs<'_> {
                     }
                 }
             }
-            let ridge = RIDGE * (0..dim).map(|i| gram[i * dim + i].re).sum::<f64>() / dim as f64;
-            let matrix = DMatrix::from_fn(dim, dim, |i, l| {
-                if i == l {
-                    gram[i * dim + i] + ridge
-                } else if i < l {
-                    gram[i * dim + l]
-                } else {
-                    gram[l * dim + i].conj()
-                }
-            });
-            let solution = matrix
-                .cholesky()
-                .ok_or_else(|| format!("normal matrix at q index {q} is not positive definite"))?
-                .solve(&DMatrix::from_row_slice(dim, nm, &rhs));
-            for nu in 0..nm {
-                for gamma in 0..rank {
-                    let at = ((j * nm + nu) * rank + gamma) * 2;
-                    rows[at] = f32c(solution[(gamma, nu)]);
-                    rows[at + 1] = f32c(solution[(rank + gamma, nu)]);
-                }
-            }
+            form.solve(&gram, &rhs, &evec[j], &mut rows[j * form.width()..][..form.width()])
+                .ok_or_else(|| format!("normal matrix at q index {q} is not positive definite"))?;
         }
+        Ok(())
+    }
+
+    /// Write a table to `out`: `prefix` (header and electron factors), then the
+    /// phonon factors of `form`, solved on the `k_grid`³ subgrid of electron
+    /// momenta; `k_grid` must divide the grid. The file grows in order of q as
+    /// `<out>.partial`, so a build that was killed continues where it stopped
+    /// when started again.
+    pub(crate) fn write_table(
+        &self,
+        form: &dyn PhononSolve,
+        k_grid: usize,
+        prefix: Vec<u8>,
+        out: &Path,
+    ) -> BuildResult<()> {
+        let (n, nk, width) = (self.base.grid_n, self.base.len(), form.width());
+        if k_grid == 0 || !n.is_multiple_of(k_grid) {
+            return Err(format!("--k-grid {k_grid} does not divide the grid {n}").into());
+        }
+        if k_grid.pow(3) < form.min_momenta() {
+            return Err(format!(
+                "{} electron momenta are fewer than the {} needed; raise --k-grid",
+                k_grid.pow(3),
+                form.min_momenta()
+            )
+            .into());
+        }
+        let stride = n / k_grid;
+        let ks: Vec<usize> = (0..k_grid.pow(3))
+            .map(|i| ((i / (k_grid * k_grid) * n + i / k_grid % k_grid) * n + i % k_grid) * stride)
+            .collect();
+        let started = Instant::now();
+        let tables = self.ket_contracted(&ks);
+        log::info!(
+            "vertex table: grid {n}, {} electron momenta per solve, {} unknowns or fewer; Wannier \
+             contraction took {:.0} s",
+            ks.len(),
+            form.columns(),
+            started.elapsed().as_secs_f64()
+        );
+
+        // Header and electron factors, or the state a killed run left.
+        let partial = out.with_extension("partial");
+        let (ptab_start, q_bytes) = (prefix.len() as u64, (width * 8) as u64);
+        let mut file =
+            File::options().read(true).write(true).create(true).truncate(false).open(&partial)?;
+        let stored_len = file.metadata()?.len();
+        let mut stored = vec![0; stored_len.min(ptab_start) as usize];
+        file.read_exact_at(&mut stored, 0)?;
+        if stored[..] != prefix[..stored.len()] {
+            return Err(format!(
+                "{} was started with another fit or grid; delete it to start over",
+                partial.display()
+            )
+            .into());
+        }
+        let mut done = (stored_len.saturating_sub(ptab_start) / q_bytes) as usize;
+        if stored_len < ptab_start {
+            file.write_all_at(&prefix, 0)?;
+        } else if done > 0 {
+            log::info!("continuing {}: {done} of {nk} phonon momenta are done", partial.display());
+        }
+        drop((prefix, stored));
+        file.set_len(ptab_start + done as u64 * q_bytes)?;
+        file.seek(SeekFrom::End(0))?;
+
+        // Phonon factors, in chunks that are written as they finish.
+        let chunk_q = Q_BLOCK * 8 * rayon::current_num_threads();
+        let (started, first) = (Instant::now(), done);
+        while done < nk {
+            let hi = (done + chunk_q).min(nk);
+            let mut chunk = vec![Complex::new(0.0, 0.0); (hi - done) * width];
+            chunk.par_chunks_mut(Q_BLOCK * width).enumerate().try_for_each(|(block, rows)| {
+                let q0 = done + block * Q_BLOCK;
+                self.solve_block(form, &ks, (&tables.0, &tables.1), q0, rows)
+            })?;
+            file.write_all(&le_bytes(&chunk))?;
+            file.sync_data()?;
+            done = hi;
+            let rate = (done - first) as f64 / started.elapsed().as_secs_f64();
+            log::info!(
+                "phonon factors: {done}/{nk} momenta ({:.0}%), {rate:.0} per second, about {:.1} min left",
+                done as f64 * 100.0 / nk as f64,
+                (nk - done) as f64 / rate / 60.0
+            );
+        }
+        drop(file);
+        std::fs::rename(&partial, out)?;
         Ok(())
     }
 }
@@ -573,10 +710,7 @@ impl McpTable {
     }
 
     /// Build the table of `fit` on the grid of `inputs.base` and write it to
-    /// `out` (module docs for the formulas). The phonon factors are solved on
-    /// the `k_grid`³ subgrid of electron momenta; `k_grid` must divide the
-    /// grid. The file grows in order of q as `<out>.partial`, so a run that
-    /// was killed continues where it stopped when started again.
+    /// `out` (module docs for the formulas), see [`BuildInputs::write_table`].
     pub fn build(
         inputs: &BuildInputs,
         fit: &SmoothFit,
@@ -584,95 +718,14 @@ impl McpTable {
         out: &Path,
     ) -> BuildResult<()> {
         let base = inputs.base;
-        let (n, nm, rank, nk) = (base.grid_n, base.nmodes, fit.rank, base.len());
-        if k_grid == 0 || !n.is_multiple_of(k_grid) {
-            return Err(format!("--k-grid {k_grid} does not divide the grid {n}").into());
-        }
-        if k_grid.pow(3) < 2 * rank {
-            return Err(format!(
-                "{} electron momenta cannot fix {} phonon factors; raise --k-grid",
-                k_grid.pow(3),
-                2 * rank
-            )
-            .into());
-        }
-        let stride = n / k_grid;
-        let ks: Vec<usize> = (0..k_grid.pow(3))
-            .map(|i| ((i / (k_grid * k_grid) * n + i / k_grid % k_grid) * n + i % k_grid) * stride)
-            .collect();
-
-        let started = Instant::now();
         let etab = Self::electron_factors(base, fit);
-        let tables = inputs.ket_contracted(&ks);
-        log::info!(
-            "mcp table: grid {n}, rank {rank}, {} lattice vectors, {} electron momenta per solve; \
-             electron factors and Wannier contraction took {:.0} s",
-            fit.vectors.len(),
-            ks.len(),
-            started.elapsed().as_secs_f64()
-        );
-
-        // Header and electron factors, or the state a killed run left.
-        let partial = out.with_extension("partial");
         let mut prefix = TABLE_MAGIC.to_vec();
-        for value in [n, nm, rank] {
+        for value in [base.grid_n, base.nmodes, fit.rank] {
             prefix.extend((value as u64).to_le_bytes());
         }
         prefix.extend(le_bytes(&etab));
-        let (ptab_start, q_bytes) = (prefix.len() as u64, (nm * rank * 2 * 8) as u64);
-        let mut file =
-            File::options().read(true).write(true).create(true).truncate(false).open(&partial)?;
-        let stored_len = file.metadata()?.len();
-        let mut stored = vec![0; stored_len.min(ptab_start) as usize];
-        file.read_exact_at(&mut stored, 0)?;
-        if stored[..] != prefix[..stored.len()] {
-            return Err(format!(
-                "{} was started with another fit or grid; delete it to start over",
-                partial.display()
-            )
-            .into());
-        }
-        let mut done = (stored_len.saturating_sub(ptab_start) / q_bytes) as usize;
-        if stored_len < ptab_start {
-            file.write_all_at(&prefix, 0)?;
-        } else if done > 0 {
-            log::info!("continuing {}: {done} of {nk} phonon momenta are done", partial.display());
-        }
-        drop((prefix, stored));
-        file.set_len(ptab_start + done as u64 * q_bytes)?;
-        file.seek(SeekFrom::End(0))?;
-
-        // Phonon factors, in chunks that are written as they finish.
-        let chunk_q = Q_BLOCK * 8 * rayon::current_num_threads();
-        let (started, first) = (Instant::now(), done);
-        while done < nk {
-            let hi = (done + chunk_q).min(nk);
-            let mut chunk = vec![Complex::new(0.0, 0.0); (hi - done) * nm * rank * 2];
-            chunk.par_chunks_mut(Q_BLOCK * nm * rank * 2).enumerate().try_for_each(
-                |(block, rows)| {
-                    inputs.solve_block(
-                        &etab,
-                        rank,
-                        &ks,
-                        (&tables.0, &tables.1),
-                        done + block * Q_BLOCK,
-                        rows,
-                    )
-                },
-            )?;
-            file.write_all(&le_bytes(&chunk))?;
-            file.sync_data()?;
-            done = hi;
-            let rate = (done - first) as f64 / started.elapsed().as_secs_f64();
-            log::info!(
-                "mcp phonon factors: {done}/{nk} momenta ({:.0}%), {rate:.0} per second, about {:.1} min left",
-                done as f64 * 100.0 / nk as f64,
-                (nk - done) as f64 / rate / 60.0
-            );
-        }
-        drop(file);
-        std::fs::rename(&partial, out)?;
-        Ok(())
+        let form = McpSolve { etab: &etab, rank: fit.rank, nmodes: base.nmodes };
+        inputs.write_table(&form, k_grid, prefix, out)
     }
 
     /// Read a table file of [`Self::build`], or the raw factors of
@@ -707,6 +760,119 @@ impl McpTable {
             etab: read(TABLE_HEADER, e_len)?,
             ptab: read(TABLE_HEADER + e_len * 8, p_len)?,
         })
+    }
+}
+
+/// MCP fitted to the uncompressed tensor on the coarse grid ("raw MCP",
+/// `notebooks/mcp_raw.py export`): Fourier series of the published factors,
+///   A_γ(i,k) = Σ_R e^{2πi k·R} α_γ(i,R), C likewise with ζ,
+///   B_γ(κα,q) = Σ_R e^{2πi q·R} β_γ(κα,R), in eV per displacement,
+/// so a table on any grid needs no solve and is made at the start of a run.
+pub struct RawMcp {
+    /// A and C; the same file layout and use as the smooth electron factors.
+    pub electron: SmoothFit,
+    pub nmodes: usize,
+    /// β_γ(κα,R) at flat index `(r*nmodes + κα)*rank + γ`.
+    pub beta: Vec<Cf>,
+}
+
+/// File of a [`RawMcp`]: magic, then rank, number of lattice vectors, orbitals
+/// and displacements as u64, the vectors as i64 triples, then α, ζ, β as
+/// complex f64, all little-endian.
+const RAW_MAGIC: &[u8; 8] = b"RMCMCPR1";
+
+impl RawMcp {
+    /// Whether `path` is such a file (and not an MCP table).
+    pub fn is_file(path: impl AsRef<Path>) -> bool {
+        let mut magic = [0; 8];
+        File::open(path)
+            .is_ok_and(|f| f.read_exact_at(&mut magic, 0).is_ok() && &magic == RAW_MAGIC)
+    }
+
+    pub fn load(path: impl AsRef<Path>) -> std::io::Result<Self> {
+        let bytes = std::fs::read(path)?;
+        let bad = || std::io::Error::other("not a raw MCP fit (`mcp_raw.py export` writes one)");
+        if bytes.len() < 40 || !bytes.len().is_multiple_of(8) || &bytes[..8] != RAW_MAGIC {
+            return Err(bad());
+        }
+        let words: Vec<u64> =
+            bytes[8..].as_chunks::<8>().0.iter().map(|&w| u64::from_le_bytes(w)).collect();
+        let [rank, nvec, nbnd, nmodes] = [0, 1, 2, 3].map(|i| words[i] as usize);
+        let sizes = [nvec * nbnd * rank, nvec * nbnd * rank, nvec * nmodes * rank];
+        if words.len() != 4 + 3 * nvec + 2 * sizes.iter().sum::<usize>() {
+            return Err(bad());
+        }
+        let vectors = (words[4..4 + 3 * nvec].as_chunks::<3>().0.iter())
+            .map(|r| r.map(|x| x as i64))
+            .collect();
+        let mut values = (words[4 + 3 * nvec..].as_chunks::<2>().0.iter())
+            .map(|z| Cf::new(f64::from_bits(z[0]), f64::from_bits(z[1])));
+        let [alpha, zeta, beta] = sizes.map(|size| values.by_ref().take(size).collect());
+        Ok(Self { electron: SmoothFit { rank, nbnd, vectors, alpha, zeta }, nmodes, beta })
+    }
+
+    /// Factors as they are, for [`NativeMcp`]; `evec` from
+    /// [`phonon_eigenvectors`](crate::factors::phonon_eigenvectors).
+    pub fn native(&self, base: &VertexTable, evec: Vec<Cf>) -> NativeMcp {
+        let (fit, nm) = (&self.electron, self.nmodes);
+        let (rank, nb) = (fit.rank, fit.nbnd);
+        assert_eq!((nb, nm), (base.nbnd, base.nmodes), "fit and table are of different materials");
+        // Σ_R e^{2πi p·R} coef[R][x][γ] into out[γ][x][slot of the stride].
+        let series =
+            |p: usize, coef: &[Cf], inner: usize, slot: usize, stride: usize, out: &mut [C32]| {
+                let mut sum = vec![Cf::new(0.0, 0.0); inner * rank];
+                for (&vector, coef) in fit.vectors.iter().zip(coef.chunks_exact(inner * rank)) {
+                    let p = phase(base.point(p), vector);
+                    sum.iter_mut().zip(coef).for_each(|(sum, c)| *sum += p * c);
+                }
+                for x in 0..inner {
+                    for gamma in 0..rank {
+                        out[(gamma * inner + x) * stride + slot] = f32c(sum[x * rank + gamma]);
+                    }
+                }
+            };
+        let zero = Complex::new(0.0, 0.0);
+        let mut electron = vec![zero; base.len() * rank * nb * 2];
+        electron.par_chunks_mut(rank * nb * 2).enumerate().for_each(|(k, out)| {
+            series(k, &fit.alpha, nb, 0, 2, out);
+            series(k, &fit.zeta, nb, 1, 2, out);
+        });
+        // The kernel converts from Ry, like the others.
+        let beta: Vec<Cf> = self.beta.iter().map(|b| b / RY_TO_EV).collect();
+        let mut phonon = vec![zero; base.len() * rank * nm];
+        phonon
+            .par_chunks_mut(rank * nm)
+            .enumerate()
+            .for_each(|(q, out)| series(q, &beta, nm, 0, 1, out));
+        NativeMcp { rank, electron, phonon, evec }
+    }
+
+    /// The same factors contracted with U and E beforehand.
+    pub fn table(&self, base: &VertexTable, evec: &[Cf]) -> McpTable {
+        let (rank, nm) = (self.electron.rank, self.nmodes);
+        let etab = McpTable::electron_factors(base, &self.electron);
+        let mut ptab = vec![Complex::new(0.0, 0.0); base.len() * nm * rank * 2];
+        ptab.par_chunks_mut(nm * rank * 2).enumerate().for_each(|(q, rows)| {
+            // B_γ(κα,q) and B_γ(κα,−q)*
+            let mut b = vec![[Cf::new(0.0, 0.0); 2]; nm * rank];
+            for (&vector, beta) in
+                self.electron.vectors.iter().zip(self.beta.chunks_exact(nm * rank))
+            {
+                let p = phase(base.point(q), vector);
+                for (b, beta) in b.iter_mut().zip(beta) {
+                    b[0] += p * beta;
+                    b[1] += p * beta.conj();
+                }
+            }
+            for (i, out) in rows.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                let (nu, gamma) = (i / rank, i % rank);
+                let e = &evec[(q * nm + nu) * nm..][..nm];
+                *out = [0, 1].map(|side| {
+                    f32c(e.iter().enumerate().map(|(a, e)| e * b[a * rank + gamma][side]).sum())
+                });
+            }
+        });
+        McpTable { grid_n: base.grid_n, nmodes: nm, rank, etab, ptab }
     }
 }
 

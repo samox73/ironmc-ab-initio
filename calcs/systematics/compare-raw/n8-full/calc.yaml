@@ -1,0 +1,13 @@
+title: '8³: uncompressed reference'
+status: open
+question: Reference of the raw MCP runs on the grid of their fit; 5.12e10 steps.
+run: ironmc cpu run 8 --svd --lookup --table datasets/LiF/mcp-accuracy-n8-full-f32.rmcvtab
+slurm:
+  partition: replica-epyc
+  time: 04:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-24T18:12:59+01:00
+closed_at: null
+outcome: null
+notes: []

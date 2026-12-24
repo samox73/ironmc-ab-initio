@@ -89,6 +89,53 @@ export def compare [
     $done | sort-by fit
 }
 
+# The fits of the uncompressed tensor (notebooks/mcp_raw.py). Two fits of rank 16
+# with other random starts differ, hence three starts there and at rank 8.
+const RAW_MCP = [
+    [rank, seed];
+    [8, 0] [8, 1] [8, 2] [16, 0] [16, 1] [16, 2] [32, 0] [64, 0] [128, 0]
+]
+
+def raw-names [] { $RAW_MCP | each {|f| $"r($f.rank)-seed($f.seed)" } }
+
+# Fit MCP to the uncompressed tensor on 8³ (all orbitals and displacements,
+# notebooks/mcp_raw.py), one fit after the other on all cores of this node.
+# Writes the parameters raw-<name>.npz and a log to the results dir, and the
+# fit to datasets/LiF/mcp-fits/raw-<name>.rmcraw, which `ironmc cpu run <n>
+# --mcp` takes on any grid. The log has the error on 8³ and 12³. Finished fits
+# are skipped.
+export def raw-mcp [
+    --only: list<string>@raw-names # just these fits
+    --python: string               # default: $DATA/fit-env/bin/python (torch, numpy, numba)
+    --iters: int = 1500            # L-BFGS iterations; at 400 the error of rank 32 still falls
+] {
+    let python = ($python | default ($env.DATA? | default "" | path join fit-env bin python))
+    if not ($python | path exists) { error make {msg: $"no Python environment at ($python)"} }
+    let data = ($env.IRONMC_DATA_ROOT? | default ($ROOT | path expand) | path join datasets LiF)
+    let fits = ($data | path join mcp-fits)
+    let out = ($env.IRONMC_OUT_DIR? | default $fits)
+    mkdir $out
+    let missing = ([out/LiF.epmatwp] | append ([8 12] | each {|n| [g evec phonon] | each {|x| $"mcp-fits/($x)-n($n).bin" } } | flatten)
+        | where {|f| not ($data | path join $f | path exists) })
+    if ($missing | is-not-empty) { error make {msg: $"missing in ($data): ($missing | str join ', ')"} }
+    cd $ROOT
+    for f in ($RAW_MCP | insert name {|f| $"r($f.rank)-seed($f.seed)" } | where {|f| $only == null or $f.name in $only }) {
+        let npz = ($out | path join $"raw-($f.name).npz")
+        let log = ($out | path join $"raw-($f.name).log")
+        with-env {SEED: ($f.seed | into string), ITERS: ($iters | into string), MALLOC_MMAP_THRESHOLD_: "4294967296", MALLOC_TRIM_THRESHOLD_: "17179869184"} {
+            if not ($npz | path exists) {
+                ^$python notebooks/mcp_raw.py fit $data $"($npz).tmp.npz" $f.rank out+err>> $log
+                mv $"($npz).tmp.npz" $npz
+            }
+            for n in [8 12] {
+                ^$python notebooks/mcp_raw.py apply $npz $data $n out+err>> $log
+            }
+            ^$python notebooks/mcp_raw.py export $npz ($fits | path join $"raw-($f.name).rmcraw") out+err>> $log
+        }
+        print $"($f.name): (open --raw $log | lines | where $it =~ '^(squared error|frobenius)' | last 3 | str join '; ')"
+    }
+}
+
 # Tucker tables of the comparison: ranks of the two lattice-vector axes, and the
 # largest rank an orbital pair of the rebuilt tensor can have.
 const TUCKER = [

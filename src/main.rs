@@ -8,13 +8,15 @@ use rmc_ab_initio::config::AbInitioConfig;
 use rmc_ab_initio::dump::{RankDump, save_bytes_atomic};
 use rmc_ab_initio::eph_svd::{DEFAULT_TOL, EphSvd, MAX_RANK};
 use rmc_ab_initio::epw::{Crystal, EpmatWp, EpwData, Wigner};
+use rmc_ab_initio::factors::{
+    FactorModel, NativeSvd, NativeTucker, PreTucker, ShortVertex, TuckerFactors,
+    phonon_eigenvectors,
+};
+use rmc_ab_initio::fitted::{FittedTable, SharedFit};
 use rmc_ab_initio::flat::FlatDiagram;
 use rmc_ab_initio::flat::batched::BatchedRunOutput;
-use rmc_ab_initio::factors::{
-    FactorModel, NativeSvd, NativeTucker, PreTucker, ShortVertex, TuckerFactors, phonon_eigenvectors,
-};
 use rmc_ab_initio::lookup::LookupModel;
-use rmc_ab_initio::mcp::{BuildInputs, McpModel, McpTable, SmoothFit};
+use rmc_ab_initio::mcp::{BuildInputs, McpModel, McpTable, RawMcp, SmoothFit};
 use rmc_ab_initio::model::{ReducedModel, regular_grid};
 use rmc_ab_initio::model_abinitio::AbInitioModel;
 use rmc_ab_initio::reconstruct::GammaModel;
@@ -759,8 +761,9 @@ fn load_slotmap_resume(
     Ok((Some(checkpoint.chains), leg))
 }
 
-/// `mcp-table`: build the MCP factor table of a fit on the grid of a base
-/// table (`McpTable::build`). `--table` is the table the run will use with
+/// `mcp-table`: build the factor table of a fit on the grid of a base table:
+/// an MCP fit (`McpTable::build`, for `run-cpu --mcp`) or a fitted SVD or Tucker
+/// form (`SharedFit::build`, for `run-cpu --fitted`). `--table` is the table the run will use with
 /// `run-cpu --mcp`; `--k-grid m` solves the phonon factors on m³ electron
 /// momenta (default: the smallest divisor of the grid that is at least 8). A killed
 /// build continues from `<out>.partial` when started again.
@@ -777,7 +780,6 @@ fn mcp_table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     if let Some(unknown) = options.keys().next() {
         return Err(format!("unknown option {unknown}").into());
     }
-    let fit = SmoothFit::load(&fit_path)?;
     // The build needs the base table's eigenvectors, phonon energies and
     // long-range vertex only.
     let base = VertexTable::load_without_svd(&table_path)?;
@@ -790,14 +792,24 @@ fn mcp_table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     let inputs =
         BuildInputs { epw: &epw, crystal: &crystal, wigner: &wigner, epmat: &epmat, base: &base };
     let started = Instant::now();
-    McpTable::build(&inputs, &fit, k_grid, &out).map_err(|error| error.to_string())?;
+    let shared = SharedFit::is_file(&fit_path);
+    let built = if shared {
+        SharedFit::load(&fit_path)?.build(&inputs, k_grid, &out)
+    } else {
+        McpTable::build(&inputs, &SmoothFit::load(&fit_path)?, k_grid, &out)
+    };
+    built.map_err(|error| error.to_string())?;
     println!("wrote {} in {:.0} s", out.display(), started.elapsed().as_secs_f64());
     // Out-of-sample check on the grid of the table itself.
-    let table = McpTable::load(&out, base.grid_n, base.nmodes)?;
+    let error = if shared {
+        let evec = phonon_eigenvectors(&epw, &crystal, &wigner, &base)?;
+        inputs.direct_error(FittedTable::load(&out, &base, evec)?.kernel(), CHECK_SAMPLES)
+    } else {
+        inputs.direct_error(&McpTable::load(&out, base.grid_n, base.nmodes)?, CHECK_SAMPLES)
+    };
     println!(
         "relative error of the short-range vertex against the direct Wannier sum, \
-         {CHECK_SAMPLES} x 32 random momentum pairs: {:.4}",
-        inputs.direct_error(&table, CHECK_SAMPLES)
+         {CHECK_SAMPLES} x 32 random momentum pairs: {error:.4}"
     );
     Ok(())
 }
@@ -820,6 +832,10 @@ fn mcp_table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
 /// `--tucker` it does so for the SVD factors of the table's budget, decomposed
 /// again from `--dataset`. The kernels and their tables are in `factors.rs`; the
 /// tables are built at the start of the run.
+/// `--fitted <table>` evaluates a fitted SVD or Tucker form (`mcp-table` builds
+/// the table). `--mcp` also takes a fit of the uncompressed tensor (`mcp_raw.py
+/// export`); its table is made at the start, contracted or, with `--native
+/// true`, not.
 /// `--vertex <file>` takes the short-range vertex from such an array on disk
 /// (`LookupModel::add_short`); the file name is recorded.
 fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
@@ -856,14 +872,20 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     let mcp_path = options.remove("--mcp").map(PathBuf::from);
     let vertex_path = options.remove("--vertex").map(PathBuf::from);
     let tucker_path = options.remove("--tucker").map(PathBuf::from);
+    let fitted_path = options.remove("--fitted").map(PathBuf::from);
     let native: bool = take(&mut options, "--native", Some(false))?;
     let dataset: PathBuf = take(&mut options, "--dataset", Some("datasets/LiF".into()))?;
-    let other_vertices = [&vertex_path, &mcp_path, &tucker_path].into_iter().flatten().count();
+    let other_vertices = [&vertex_path, &mcp_path, &tucker_path, &fitted_path];
+    let other_vertices = other_vertices.into_iter().flatten().count();
     if other_vertices > 1 {
-        return Err("--vertex, --mcp and --tucker exclude each other".into());
+        return Err("--vertex, --mcp, --tucker and --fitted exclude each other".into());
     }
-    if native && (vertex_path.is_some() || mcp_path.is_some()) {
-        return Err("--native goes with --tucker or with the SVD of the table".into());
+    let raw_mcp = mcp_path.as_ref().is_some_and(RawMcp::is_file);
+    if native && (vertex_path.is_some() || fitted_path.is_some() || mcp_path.is_some() && !raw_mcp)
+    {
+        return Err(
+            "--native goes with --tucker, with a raw MCP fit or with the SVD of the table".into()
+        );
     }
     let lookup = take(&mut options, "--lookup", Some(false))? || vertex_path.is_some();
     if let Some(unknown) = options.keys().next() {
@@ -880,9 +902,13 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         (table, rank)
     };
     let table = Arc::new(table);
+    let raw_fit = match &mcp_path {
+        Some(path) if raw_mcp => Some(RawMcp::load(path)?),
+        _ => None,
+    };
     let mcp = match &mcp_path {
-        Some(path) => Some(McpTable::load(path, table.grid_n, table.nmodes)?),
-        None => None,
+        Some(path) if !raw_mcp => Some(McpTable::load(path, table.grid_n, table.nmodes)?),
+        _ => None,
     };
     let epw = EpwData::read(dataset.join("epwdata.fmt"));
     let tucker = match &tucker_path {
@@ -893,8 +919,12 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     // are unchanged and a run dir cannot be continued in another representation.
     let mut vertex = serde_json::Map::new();
     let name = |path: &Path| path.file_name().map(|name| name.to_string_lossy().into_owned());
-    if let (Some(path), Some(mcp)) = (&mcp_path, &mcp) {
-        vertex.insert("mcp".into(), serde_json::json!({"file": name(path), "rank": mcp.rank}));
+    let mcp_rank = mcp.as_ref().map(|m| m.rank).or(raw_fit.as_ref().map(|f| f.electron.rank));
+    if let (Some(path), Some(rank)) = (&mcp_path, mcp_rank) {
+        vertex.insert("mcp".into(), serde_json::json!({"file": name(path), "rank": rank}));
+    }
+    if let Some(path) = &fitted_path {
+        vertex.insert("fitted".into(), serde_json::json!(name(path)));
     }
     if let (Some(path), Some(t)) = (&tucker_path, &tucker) {
         let ranks = [t.rank_e, t.rank_p];
@@ -919,23 +949,25 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     let base = AbInitioModel::new(table.clone());
     let model: Arc<dyn Model> = if let Some(mcp) = mcp {
         Arc::new(McpModel::new(base, mcp))
-    } else if tucker.is_some() || native {
+    } else if tucker.is_some() || raw_fit.is_some() || fitted_path.is_some() || native {
         let (epw, started) = (epw?, Instant::now());
         let crystal = Crystal::read(dataset.join("crystal.fmt"))?;
         let wigner = Wigner::read(dataset.join("wigner.fmt"))?;
         let evec = phonon_eigenvectors(&epw, &crystal, &wigner, &table)?;
-        let (model, bytes): (Arc<dyn Model>, usize) = match tucker {
-            Some(t) if native => {
-                let short = NativeTucker::build(&t, &wigner, &table, evec);
-                let bytes = short.bytes();
-                (Arc::new(FactorModel::new(base, short)), bytes)
-            }
-            Some(t) => {
-                let short = PreTucker::build(&t, &wigner, &table, evec);
-                let bytes = short.bytes();
-                (Arc::new(FactorModel::new(base, short)), bytes)
-            }
-            None => {
+        fn kernel<S: ShortVertex + 'static>(base: AbInitioModel, s: S) -> (Arc<dyn Model>, usize) {
+            let bytes = s.bytes();
+            (Arc::new(FactorModel::new(base, s)), bytes)
+        }
+        let (model, bytes) = match (tucker, raw_fit, &fitted_path) {
+            (Some(t), ..) if native => kernel(base, NativeTucker::build(&t, &wigner, &table, evec)),
+            (Some(t), ..) => kernel(base, PreTucker::build(&t, &wigner, &table, evec)),
+            (_, Some(fit), _) if native => kernel(base, fit.native(&table, evec)),
+            (_, Some(fit), _) => kernel(base, fit.table(&table, &evec)),
+            (.., Some(path)) => match FittedTable::load(path, &table, evec)? {
+                FittedTable::Svd(svd) => kernel(base, svd),
+                FittedTable::Tucker(tucker) => kernel(base, tucker),
+            },
+            _ => {
                 let epmat = EpmatWp::read(
                     epmatwp_path(&dataset)?,
                     epw.nbnd,
@@ -955,9 +987,7 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
                     )
                     .into());
                 }
-                let short = NativeSvd::build(&svd, &wigner, &table, evec);
-                let bytes = short.bytes();
-                (Arc::new(FactorModel::new(base, short)), bytes)
+                kernel(base, NativeSvd::build(&svd, &wigner, &table, evec))
             }
         };
         log::info!(

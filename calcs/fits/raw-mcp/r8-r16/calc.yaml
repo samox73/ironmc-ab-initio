@@ -1,0 +1,13 @@
+title: 'Raw MCP fits: r8-seed0, r8-seed1, r8-seed2, r16-seed0, r16-seed1, r16-seed2'
+status: open
+question: MCP factors of the uncompressed tensor on 8³ (all orbitals and displacements), 1500 iterations.
+run: ironmc fits raw-mcp --only [r8-seed0 r8-seed1 r8-seed2 r16-seed0 r16-seed1 r16-seed2]
+slurm:
+  partition: replica-xeon
+  time: 48:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-24T18:12:59+01:00
+closed_at: null
+outcome: null
+notes: []

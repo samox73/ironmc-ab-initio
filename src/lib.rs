@@ -12,6 +12,7 @@ pub mod epb;
 pub mod eph_svd;
 pub mod epw;
 pub mod factors;
+pub mod fitted;
 pub mod flat;
 #[cfg(feature = "gpu")]
 pub mod gpu;

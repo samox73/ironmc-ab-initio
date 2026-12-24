@@ -1,0 +1,14 @@
+title: '60³: SVD, budget 800'
+status: open
+question: Does the bias of the compression depend on the grid? 9.6e10 steps on every grid, 3e6 warmup steps per chain.
+run: ironmc cpu run 60 --svd
+slurm:
+  partition: replica-epyc
+  time: 48:00:00
+blocked_by:
+- tables.replica.n60-svd800
+derived_from: null
+opened_at: 2026-12-24T18:13:02+01:00
+closed_at: null
+outcome: null
+notes: []

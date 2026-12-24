@@ -131,22 +131,39 @@ export def shard [
 # the walltime leaves `<out>.partial`; start the calculation again and it
 # continues. Use the table with `ironmc cpu run <grid> --mcp <path>`.
 #
+# --fit also takes the parameters of a fitted SVD or Tucker form
+# (`shared_fit.py`); the table is then named *.rmcfitted and used with
+# `ironmc cpu run <grid> --svd --fitted <path>`. A *.npz of either script is
+# exported first (needs $DATA/fit-env, or --python).
+#
 #   ironmc calc new tables.mcp-n120-r32 --run "ironmc tables mcp 120" --devel
 #   # → calcs/tables/mcp-n120-r32/results/table-n120-mcp-s24-r32.rmcmcp
 export def mcp [
     grid: int                     # grid n of the base table and of the result
-    --fit: string                 # fit parameters (`mcp_fit.py export`), relative to the repo root
+    --fit: string                 # fit parameters (*.rmcfit, *.rmcsfit or *.npz), relative to the repo root
                                   # (default: the standard fit, datasets/LiF/mcp-s24-r32.rmcfit)
     --rank-table: int = 800       # rank in the base table's filename
     --k-grid: int                 # electron momenta per axis in the solve (default: the smallest
                                   # divisor of the grid that is at least 8)
-    --out: string                 # default: <results-or-datasets>/table-n{n}-<fit name>.rmcmcp
+    --out: string                 # default: <results-or-datasets>/table-n{n}-<fit name>.rmcmcp (or .rmcfitted)
+    --python: string              # for a *.npz; default: $DATA/fit-env/bin/python
 ] {
     let fit = ($fit | default $"datasets/LiF/($MCP_FIT).rmcfit")
     let base = (out-base)
     mkdir $base
-    let out = ($out | default ($base | path join $"table-n($grid)-($fit | path parse | get stem).rmcmcp"))
     let data_root = ($env.IRONMC_DATA_ROOT? | default ($ROOT | path expand))
+    let fit = ($data_root | path join $fit)
+    # The names of `fits compare`: svd-*, tucker-* and mcp-*.
+    let stem = ($fit | path parse | get stem)
+    let shared = ($fit ends-with ".rmcsfit") or ($stem =~ '^(svd|tucker)-')
+    let fit = if ($fit ends-with ".npz") {
+        let python = ($python | default ($env.DATA? | default "" | path join fit-env bin python))
+        let script = if $shared { "shared_fit.py" } else { "mcp_fit.py" }
+        let to = ($base | path join $"($stem).(if $shared { 'rmcsfit' } else { 'rmcfit' })")
+        ^$python ($ROOT | path join notebooks $script) export $fit $to
+        $to
+    } else { $fit }
+    let out = ($out | default ($base | path join $"table-n($grid)-($stem).(if $shared { 'rmcfitted' } else { 'rmcmcp' })"))
     let table = ($data_root | path join datasets LiF $"table-n($grid)-r($rank_table)-f32.rmcvtab")
     cd $ROOT
     let k_args = if $k_grid == null { [] } else { [--k-grid $k_grid] }
