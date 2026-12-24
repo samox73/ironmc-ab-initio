@@ -37,6 +37,10 @@ export def run [
     --vertex: string              # short-range vertex g(k,q,ν) from this file (path relative to the
                                   # repo root; notebooks/shared_fit.py apply writes it); implies
                                   # --lookup, needs --svd so that no MCP table is looked for
+    --tucker: string              # Tucker factors (notebooks/tucker.py export; path relative to the
+                                  # repo root), core contracted beforehand; needs --svd
+    --native                      # evaluate the factors as they are, eigenvectors applied per
+                                  # evaluation: those of --tucker, else the table's SVD; needs --svd
     --p-ext: list<float>          # external momentum in fractional coords, e.g. [0.5 0.0 0.5] = X;
                                   # must be a grid point. Overrides the config's p_ext and becomes
                                   # part of the run's config — resubmit legs with the same value
@@ -66,8 +70,8 @@ export def run [
     } else {
         $data_root | path join $out_dir
     }
-    if $vertex != null and not $svd {
-        error make {msg: "--vertex replaces the short-range vertex of the table: pass --svd with it"}
+    if ($vertex != null or $tucker != null or $native) and not $svd {
+        error make {msg: "--vertex, --tucker and --native replace the short-range vertex of the table: pass --svd with them"}
     }
     if $svd and $mcp != null {
         error make {msg: "--svd and --mcp exclude each other"}
@@ -89,10 +93,14 @@ export def run [
     let lookup_args = if $vertex != null {
         [--vertex ($data_root | path join $vertex)]
     } else if $lookup { [--lookup "true"] } else { [] }
+    let factor_args = ([]
+        | append (if $tucker != null { [--tucker ($data_root | path join $tucker)] } else { [] })
+        | append (if $native { [--native "true"] } else { [] })
+        | append [--dataset ($data_root | path join datasets LiF)])
     (cargo run --release -p rmc-ab-initio --
         run-cpu --table $table --config $config_path --rank $rank
         --p-ext ($p_ext | default [] | str join ",")
-        --out-dir $out_dir ...$mcp_args ...$lookup_args)
+        --out-dir $out_dir ...$mcp_args ...$lookup_args ...$factor_args)
 }
 
 # Batched FlatDiagram CPU run (`run-flat` subcommand) — the GPU-parity reference

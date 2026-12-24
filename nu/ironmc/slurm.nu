@@ -548,11 +548,14 @@ export def submit-text [
         "# Explicit rayon pool size; falls back to cgroup autodetection otherwise."
         $"export RAYON_NUM_THREADS=\"($rayon_threads)\""
         $"export IRONMC_DATA_ROOT=\"($root)\""
-        "# VSC-5's slurm does not export the job end time; synthesize it from"
-        "# start time + walltime so the in-run deadline stop arms either way."
+        "# VSC-5's slurm does not export the job end time, so ask for it. Start of"
+        "# this script + walltime is only the fallback: when the filesystem hangs the"
+        "# script starts late (5 min on 2026-12-23) and that end lies after the real one."
         "JOB_START=$(date +%s)"
+        "JOB_END=$(timeout 30 squeue --noheader --jobs \"$SLURM_JOB_ID\" --format %e 2>/dev/null)"
+        "JOB_END=$([ -n \"$JOB_END\" ] && date -d \"$JOB_END\" +%s 2>/dev/null)"
         "echo \"slurm-provided SLURM_JOB_END_TIME: ${SLURM_JOB_END_TIME:-unset}\""
-        ("export SLURM_JOB_END_TIME=\"${SLURM_JOB_END_TIME:-$(($(date +%s) + " + ($walltime_secs | into string) + "))}\"")
+        ("export SLURM_JOB_END_TIME=\"${SLURM_JOB_END_TIME:-${JOB_END:-$((JOB_START + " + ($walltime_secs | into string) + "))}}\"")
         $"export IRONMC_OUT_DIR=\"($run_dir)\""
     ] | append (if $has_config {
         # The snapshot written below: run targets take it over any --config.

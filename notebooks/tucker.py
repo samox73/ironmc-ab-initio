@@ -18,6 +18,7 @@ warns about such ranks, `spectrum` lists the ones that end between groups.
     tucker.py fit     <dataset> <out.npz> <r_e> <r_p>
     tucker.py check   <in.npz> <dataset>
     tucker.py rebuild <in.npz> <dataset> <new dataset>
+    tucker.py export  <in.npz> <out.rmctuck>
     tucker.py spectrum <dataset> [<out.npz>]
     tucker.py selftest
 
@@ -26,7 +27,8 @@ wigner.fmt and the tensor as out/LiF.epmatwp. `check` recomputes the error from
 the rebuilt tensor and compares it with the stored one. `rebuild` writes the
 approximation as a dense tensor into a new dataset directory, with links to the
 .fmt files, so that `ironmc tables build <n> --dataset <new dataset>` makes a
-vertex table of it.
+vertex table of it. `export` writes the factors for the Tucker kernels of the
+engine (`ironmc cpu run <n> --tucker <out.rmctuck>`, src/factors.rs).
 
 File format (.npz): `core` (r_e, r_p, r_a, r_n, r_m), `factor_0` … `factor_4`
 (axis length, rank; the identity for an axis that is not compressed), `ranks`,
@@ -185,6 +187,19 @@ def main(args):
                 (new / name).symlink_to(os.path.relpath(dataset / name, new))
             write_tensor(new / TENSOR, rebuild(np.load(path)))
             print(f"wrote {new / TENSOR}")
+        case ["export", path, out]:
+            z = np.load(path)
+            core = z["core"]  # the factors of the axes that are not compressed go into the core
+            for axis in (2, 3, 4):
+                core = np.moveaxis(np.tensordot(z[f"factor_{axis}"], core, (1, axis)), 0, axis)
+            a, b = z["factor_0"], z["factor_1"]
+            (nrr_k, r_e), (nrr_g, r_p) = a.shape, b.shape
+            with open(out, "wb") as f:
+                f.write(b"RMCTUCK1")
+                f.write(np.array([nrr_k, nrr_g, r_e, r_p, core.shape[2], core.shape[3]], "<u8").tobytes())
+                for x in (a, b, core):
+                    f.write(np.ascontiguousarray(x, "<c16").tobytes())
+            print(f"wrote {out}")
         case _:
             raise SystemExit(__doc__)
 

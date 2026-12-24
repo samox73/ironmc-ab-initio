@@ -741,7 +741,7 @@ The professor asked for a comparison of the four representations of the short-ra
 
 **Corrected.**
 
-- One Tucker evaluation was given as 96·r² products (r the rank of both lattice-vector axes). That is the native evaluation. With the core contracted once per electron momentum it is about 30·r, for 26·r numbers per grid point. At rank 512 this form is the uncompressed vertex in 171 GiB at n = 120, instead of 738 GiB.
+- One Tucker evaluation was given as 96·r² products (r the rank of both lattice-vector axes). That is the native evaluation. With the core contracted once per electron momentum it is 24·r (summed over the phonon rank first), for 26·r numbers per grid point. At rank 512 this form is the uncompressed vertex in 171 GiB at n = 120, instead of 738 GiB.
 - The native Tucker tables need 3·r numbers per grid point, not 2·r (one phonon factor per atom).
 
 **Implemented.**
@@ -776,5 +776,24 @@ The professor asked for a comparison of the four representations of the short-ra
 
 - `ironmc cpu run <n> --svd --vertex <file>`: the short-range vertex is read from a file with g(k,q,ν), the format `shared_fit.py apply` writes. So a fitted vertex is tested in the sampler before it has a kernel. Checked on 12³: the stored uncompressed vertex gives a report identical to `--lookup` on its table (6 chains, 3e5 steps). The file name is recorded in `run-metadata.json`.
 - `make upload-compare` sends the 12³ vertices to the cluster. The group `systematics.compare` holds one calculation per vertex.
+
+**Kernels of the comparison (2026-12-23).** `src/factors.rs` holds one evaluation algorithm per struct behind a common trait, and `FactorModel` runs any of them in the sampler (`McpModel` is now this type with the MCP table).
+
+- Native, eigenvectors applied per evaluation: SVD, Tucker, MCP, and the uncompressed lattice sum (timing and tests only). Optimised: Tucker with the core contracted beforehand, and the SVD form with a shared phonon table. The MCP sum uses AVX2; its bits are unchanged (a short run gives the same report as the old binary).
+- `ironmc cpu run <n> --svd --tucker <file>`, `--native`, or both. The Tucker file comes from `notebooks/tucker.py export`. The tables are built at the start of the run; the choice is recorded in `run-metadata.json`, and a run directory cannot be continued with another one.
+- Checked against the term-by-term lattice sum on a small random tensor; on 12³ against the existing tables: deviation below 2e-7 of the largest value (native SVD 800, both Tucker kernels at three ranks). Short sampler runs with one seed: same mean order in every digit, energies equal to 1e-8 eV.
+- `ironmc bench kernels <n>` (`examples/kernel_bench.rs`): evaluations per second of all kernels on tables of the real size with random entries. No rates measured yet.
+
+**MCP against SVD 800 at n = 120, three legs each (cluster, 2026-12-23, `systematics.compare.n120-svd800`, `-mcp-r32`).** SVD: E₀ = -0.37841 ± 0.00007 eV at 4.22, 4.15, 4.02e7 steps/s. MCP rank 32: -0.37840 ± 0.00007 eV at 5.15, 5.17, 5.20e7 steps/s.
+
+- MCP − SVD = +0.01 ± 0.10 meV. The -0.33 ± 0.22 meV of 2026-12-21 was noise.
+- MCP is 25 % faster, not 7 % slower. The run of 2026-12-21 kept the 72 GiB of SVD arrays in memory without using them; since then an MCP run does not load them.
+- 25 % is more than a free vertex could give if the evaluation were 9 % of a step (the profile). So the SVD tables cost at least 20 % of a step. Not investigated why.
+
+**Kernel benchmark on the laptop (n = 40, 14 threads).** Optimised over native at the same factors: SVD 800 4.2, MCP 32 5.7, Tucker 100 300, Tucker 200 770, uncompressed 5100. Table and predicted step rates at n = 120 in the performance note.
+
+**Jobs killed at the walltime (2026-12-23).** The fourth leg of both n = 120 runs. The filesystem hung: in the third leg both jobs, on different nodes, waited 45 and 55 s for their first write and got it in the same second; the fourth legs were started by slurm at 21:08:30, but their scripts ran only from 21:13:23. The job script took its own start + 10 min as the end of the job, so the sampler would have stopped 4 min after the real end. Both legs are lost, the first three are complete. Fixed: the job script asks slurm for the end time (`squeue --format %e`) and uses its own start only if that fails. The already queued jobs still have the old script.
+
+**Queued before the cluster closed (2026-12-23 to 28).** SSH access to VSC-5 was closed over the holidays, uploads included, so the 12³ vertices are built there from the Wannier tensor: `ironmc fits prepare` (calculation `tables.compare-n12`), then the fits, then one accuracy run per vertex, chained by `vsc5/queue-compare.nu`. The Tucker fit made twice differs by 5e-15 in the rebuilt tensor; the SVD tables and the vertex dump are byte-identical.
 
 **Open.** The Supplemental Material of arXiv:2611.36608 (loss weights, training protocol, interpolation of the factors) is not public (neither in the arXiv listing nor in the source package). Without it the raw MCP fit uses weights 1 and Fourier interpolation of the factors, and is our reading of the method, not a reproduction.

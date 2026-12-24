@@ -320,7 +320,7 @@ trait StoredComplex: Copy + Send + Sync {
 /// so the even `p` lanes hold re·re, the odd ones im·im, and `q` holds the
 /// cross terms. Then re = Σ_j (p[2j] − p[2j+1]), im = Σ_j (q[2j] + q[2j+1]),
 /// and the up to 3 leftover elements are added in order.
-fn dot_f32(w: &[Complex<f32>], v: &[Complex<f32>]) -> Cf {
+pub(crate) fn dot_f32(w: &[Complex<f32>], v: &[Complex<f32>]) -> Cf {
     assert_eq!(w.len(), v.len());
     #[cfg(target_arch = "x86_64")]
     let (p, q) = if is_x86_feature_detected!("avx2") {
@@ -920,7 +920,7 @@ impl VertexTable {
         Some((ijk[0] * self.grid_n + ijk[1]) * self.grid_n + ijk[2])
     }
 
-    fn cbm(&self, k: usize) -> &[Cf] {
+    pub(crate) fn cbm(&self, k: usize) -> &[Cf] {
         &self.cbm_evec[k * self.nbnd..(k + 1) * self.nbnd]
     }
 

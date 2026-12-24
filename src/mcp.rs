@@ -31,15 +31,13 @@
 //! degeneracies. h_k is tabulated once for k ∈ K.
 
 use crate::epw::{Crystal, EpmatWp, EpwData, Wigner};
+use crate::factors::{FactorModel, ShortVertex};
 use crate::longrange::{g_long_cart, project_cartesian_branches, quantized_eigenvectors};
-use crate::model_abinitio::AbInitioModel;
 use crate::reconstruct::{RY_TO_EV, interpolate_d_polar, phase};
 use crate::vertex_table::{VertexTable, read_complex_f32};
-use nalgebra::{DMatrix, Vector3};
+use nalgebra::DMatrix;
 use num_complex::{Complex, Complex64};
-use rand::Rng;
 use rayon::prelude::*;
-use rmc_diagmc::Model;
 use std::f64::consts::TAU;
 use std::fs::File;
 use std::io::{Seek, SeekFrom, Write};
@@ -48,6 +46,7 @@ use std::path::Path;
 use std::time::Instant;
 
 type Cf = Complex64;
+type C32 = Complex<f32>;
 type BuildResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// File of a table: magic, then grid_n, nmodes, rank as u64, then `etab` and
@@ -425,6 +424,45 @@ fn f64c(z: Complex<f32>) -> Cf {
     Cf::new(z.re as f64, z.im as f64)
 }
 
+/// Σ_γ a*(k+q) b c(k) + c*(k+q) b̃ a(k), rows of pairs (a, c), (a, c), (b, b̃).
+fn mcp_sum(e_k: &[[C32; 2]], e_kp: &[[C32; 2]], p: &[[C32; 2]]) -> Cf {
+    let mut out = Cf::new(0.0, 0.0);
+    for ((&[a_k, c_k], &[a_kp, c_kp]), &[b, bt]) in e_k.iter().zip(e_kp).zip(p) {
+        out += f64c(a_kp).conj() * f64c(b) * f64c(c_k) + f64c(c_kp).conj() * f64c(bt) * f64c(a_k);
+    }
+    out
+}
+
+/// [`mcp_sum`] with AVX2: the two products of one γ side by side, in the same
+/// order of operations, so the bits are the same.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+fn mcp_sum_avx2(e_k: &[[C32; 2]], e_kp: &[[C32; 2]], p: &[[C32; 2]]) -> Cf {
+    use std::arch::x86_64::*;
+    // SAFETY: one element is two `repr(C)` (re, im) f32 pairs = 4 floats.
+    let load = |z: &[C32; 2]| unsafe { _mm256_cvtps_pd(_mm_loadu_ps(z.as_ptr().cast())) };
+    // Two complex products x·y.
+    let mul = |x: __m256d, y: __m256d| {
+        _mm256_addsub_pd(
+            _mm256_mul_pd(_mm256_movedup_pd(x), y),
+            _mm256_mul_pd(_mm256_permute_pd(x, 0xF), _mm256_permute_pd(y, 0x5)),
+        )
+    };
+    let conj = _mm256_setr_pd(0.0, -0.0, 0.0, -0.0);
+    let mut sum = _mm_setzero_pd();
+    for ((e_k, e_kp), p) in e_k.iter().zip(e_kp).zip(p) {
+        // (a, c) at k → (c, a)
+        let ket = _mm256_permute2f128_pd(load(e_k), load(e_k), 0x01);
+        let terms = mul(mul(_mm256_xor_pd(load(e_kp), conj), load(p)), ket);
+        let pair = _mm_add_pd(_mm256_castpd256_pd128(terms), _mm256_extractf128_pd(terms, 1));
+        sum = _mm_add_pd(sum, pair);
+    }
+    let mut out = [0.0; 2];
+    // SAFETY: the store writes two doubles.
+    unsafe { _mm_storeu_pd(out.as_mut_ptr(), sum) };
+    Cf::new(out[0], out[1])
+}
+
 impl McpTable {
     /// Plane-wave factors, the momentum dependence of a factor that sits on
     /// one lattice vector: a = e^{2πi k·R}, c = e^{2πi k·R'},
@@ -495,20 +533,18 @@ impl McpTable {
     }
 
     /// g_S(k,q,ν) in eV; `kp` is the flat index of k+q. Sums in f64.
-    // ponytail: scalar loop; vectorise like `vertex_table::dot_f32` if this
-    // evaluation shows up in a profile at the rank a fit ends up needing.
     #[inline]
     pub fn short(&self, k: usize, kp: usize, q: usize, nu: usize) -> Cf {
         let w = self.rank * 2;
         let e_k = self.etab[k * w..][..w].as_chunks::<2>().0;
         let e_kp = self.etab[kp * w..][..w].as_chunks::<2>().0;
         let p = self.ptab[(q * self.nmodes + nu) * w..][..w].as_chunks::<2>().0;
-        let mut out = Cf::new(0.0, 0.0);
-        for ((&[a_k, c_k], &[a_kp, c_kp]), &[b, bt]) in e_k.iter().zip(e_kp).zip(p) {
-            out +=
-                f64c(a_kp).conj() * f64c(b) * f64c(c_k) + f64c(c_kp).conj() * f64c(bt) * f64c(a_k);
+        #[cfg(target_arch = "x86_64")]
+        if std::arch::is_x86_feature_detected!("avx2") {
+            // SAFETY: AVX2 was detected on this CPU.
+            return unsafe { mcp_sum_avx2(e_k, e_kp, p) };
         }
-        out
+        mcp_sum(e_k, e_kp, p)
     }
 }
 
@@ -674,82 +710,24 @@ impl McpTable {
     }
 }
 
-/// [`AbInitioModel`] with the SVD short-range vertex replaced by MCP factors;
-/// energies, the long-range vertex and the phonon proposal are the base's.
-pub struct McpModel {
-    pub base: AbInitioModel,
-    pub mcp: McpTable,
-    /// |g(Γ, q, ν)|² of this vertex plus a floor, as in [`AbInitioModel`].
-    g2_estimate: Vec<f64>,
-}
+/// [`AbInitioModel`](crate::model_abinitio::AbInitioModel) with the SVD
+/// short-range vertex replaced by MCP factors.
+pub type McpModel = FactorModel<McpTable>;
 
-impl McpModel {
-    pub fn new(base: AbInitioModel, mut mcp: McpTable) -> Self {
-        let table = base.table.clone();
-        assert_eq!((mcp.grid_n, mcp.nmodes), (table.grid_n, table.nmodes));
-        // Modes below the cutoff must have a zero vertex (`Model::phonon_frequency_cutoff`).
-        for (row, &omega) in mcp.ptab.chunks_mut(mcp.rank * 2).zip(&table.phonon_ev) {
-            if omega <= table.phfreq_cutoff_ev {
+impl ShortVertex for McpTable {
+    fn short(&self, _base: &VertexTable, k: usize, kp: usize, q: usize, nu: usize) -> Cf {
+        McpTable::short(self, k, kp, q, nu)
+    }
+    fn bytes(&self) -> usize {
+        McpTable::bytes(self)
+    }
+    fn clear_modes_below_cutoff(&mut self, base: &VertexTable) {
+        assert_eq!((self.grid_n, self.nmodes), (base.grid_n, base.nmodes));
+        for (row, &omega) in self.ptab.chunks_mut(self.rank * 2).zip(&base.phonon_ev) {
+            if omega <= base.phfreq_cutoff_ev {
                 row.fill(Default::default());
             }
         }
-        let mut model = Self { base, mcp, g2_estimate: vec![] };
-        let nm = table.nmodes;
-        let mut g2: Vec<f64> = (0..table.len() * nm)
-            .into_par_iter()
-            .map(|i| model.vertex_index(0, i / nm, i % nm).norm_sqr())
-            .collect();
-        let floor = 1.0e-3 * g2.iter().sum::<f64>() / g2.len() as f64;
-        g2.iter_mut().for_each(|g2| *g2 += floor);
-        model.g2_estimate = g2;
-        model
-    }
-
-    /// MCP short part + the long-range part of `VertexTable::full_indices_capped`.
-    pub fn vertex_index(&self, k: usize, q: usize, nu: usize) -> Cf {
-        let table = &self.base.table;
-        let nb = table.nbnd;
-        let kp = table.wrap_add(k, q);
-        let overlap: Cf = table.cbm_evec[kp * nb..(kp + 1) * nb]
-            .iter()
-            .zip(&table.cbm_evec[k * nb..(k + 1) * nb])
-            .map(|(bra, ket)| bra.conj() * ket)
-            .sum();
-        self.mcp.short(k, kp, q, nu) + overlap * table.long_ev[q * table.nmodes + nu]
-    }
-}
-
-impl Model for McpModel {
-    fn n_branches(&self) -> usize {
-        self.base.n_branches()
-    }
-    fn electron_energy(&self, k: Vector3<f64>) -> f64 {
-        self.base.electron_energy(k)
-    }
-    fn phonon_energy(&self, q: Vector3<f64>, nu: usize) -> f64 {
-        self.base.phonon_energy(q, nu)
-    }
-    fn vertex(&self, k: Vector3<f64>, q: Vector3<f64>, nu: usize) -> Cf {
-        let table = &self.base.table;
-        let k = table.index_of(k).expect("k off grid");
-        let q = table.index_of(q).expect("q off grid");
-        self.vertex_index(k, q, nu)
-    }
-    fn propose_phonon(&self, rng: &mut dyn Rng) -> (Vector3<f64>, usize, f64) {
-        self.base.propose_phonon(rng)
-    }
-    fn propose_phonon_pdf(&self, q: Vector3<f64>, nu: usize) -> f64 {
-        self.base.propose_phonon_pdf(q, nu)
-    }
-    fn log_momentum_measure(&self) -> f64 {
-        self.base.log_momentum_measure()
-    }
-    fn phonon_frequency_cutoff(&self) -> f64 {
-        self.base.phonon_frequency_cutoff()
-    }
-    fn arc_weight_estimate(&self, q: Vector3<f64>, nu: usize) -> Option<f64> {
-        let q = self.base.table.index_of(q).expect("q off grid");
-        Some(self.g2_estimate[q * self.base.table.nmodes + nu])
     }
 }
 
@@ -805,6 +783,20 @@ mod tests {
                 }
                 assert!((table.short(k, kp, q, nu) - expected).norm() < 1e-5);
             }
+        }
+    }
+
+    #[test]
+    fn the_avx2_sum_has_the_bits_of_the_portable_one() {
+        let row = |s: f32| -> Vec<[C32; 2]> {
+            let z = |i: usize| C32::new((i as f32 * s).sin(), (i as f32 * s).cos() * 0.3);
+            (0..33).map(|i| [z(2 * i), z(2 * i + 1)]).collect()
+        };
+        let (e_k, e_kp, p) = (row(0.7), row(1.3), row(2.1));
+        #[cfg(target_arch = "x86_64")]
+        if std::arch::is_x86_feature_detected!("avx2") {
+            // SAFETY: AVX2 was just detected.
+            assert_eq!(unsafe { mcp_sum_avx2(&e_k, &e_kp, &p) }, mcp_sum(&e_k, &e_kp, &p));
         }
     }
 

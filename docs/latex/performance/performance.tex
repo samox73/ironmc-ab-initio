@@ -286,30 +286,41 @@ MCP $R=32$ & $-0.37873\pm0.00016$ & $108.48\pm0.10$ & $0.9340\pm0.0006$ & $3.94\
 \end{center}
 Reading: (i) energy: MCP minus SVD is $-0.33\pm0.22$~meV, $1.5$ standard errors from zero and $3.0$ below the $1$~meV bar. This is a difference between two compressed vertices; the truly uncompressed vertex does not exist on this grid, and on $12^{3}$ both lay $0.4$ to $0.5$~meV below it. (ii) Step rate: MCP is $7\,\%$ slower ($302$ against $325$~s), one run each; repetitions of the harness on the same node type scattered by $2$ to $5\,\%$. So there is no gain at production size, and the $1.05$ to $1.2$ estimated from the harness was wrong. Not investigated why. Two facts that fit: the vertex evaluation is only $9\,\%$ of a step (Sec.~\ref{sec:cpu-2026-12}), so even a free vertex gains at most $10\,\%$; and the MCP run reads from two tables, because the long-range vertex, the eigenvectors and the energies still come from the $72$~GiB base table. (iii) The mean order differs by $0.43\pm0.14$ ($3$ standard errors); a vertex that differs by $2\,\%$ can do that, and it is too small to matter for the energy at this accuracy.
 
-\paragraph{Summary of the comparison (2026-12-21).}
+\paragraph{Repeated with an MCP run that does not load the SVD arrays (2026-12-23).}
+Three legs each of the full devel time, new seeds, one node, $128$ chains, $\tau=240$~eV$^{-1}$ (\texttt{systematics.compare.n120-svd800}, \texttt{-mcp-r32}):
+\begin{center}
+\begin{tabular}{lrrl}
+vertex & $E_{0}$ [eV] & steps & steps/s of the three legs \\\hline
+SVD, $r=800$ & $-0.37841\pm0.00007$ & $6.6\times10^{10}$ & $4.22$, $4.15$, $4.02\times10^{7}$ \\
+MCP $R=32$ & $-0.37840\pm0.00007$ & $8.3\times10^{10}$ & $5.15$, $5.17$, $5.20\times10^{7}$ \\
+\end{tabular}
+\end{center}
+(i) The energies differ by $+0.01\pm0.10$~meV; the $-0.33\pm0.22$~meV above was noise. (ii) MCP is $25\,\%$ faster ($5.17$ against $4.13\times10^{7}$ steps/s; the legs of one vertex scatter by $1$ to $3\,\%$). The $7\,\%$ loss above belongs to a run that kept the $72$~GiB of SVD arrays in memory without using them. (iii) A gain of $25\,\%$ is more than the $10\,\%$ that a free vertex could give if the evaluation were $9\,\%$ of a step. So the profile of Sec.~\ref{sec:cpu-2026-12} understates what the SVD tables cost: at least $20\,\%$ of a step. Why (memory traffic shared by all cores, address translation) was not investigated.
+
+\paragraph{Summary of the comparison (2026-12-21, $n=120$ updated 2026-12-23).}
 MCP at rank $32$ against the SVD tables at $r=800$:
 \begin{center}
 \begin{tabular}{lll}
  & result & measured where \\\hline
 memory & $12.5$ times less ($5.8$ against $72.1$~GiB at $n=120$) & cluster, $n=120$ \\
 systematic error of $E_{0}$ & $-0.38\pm0.14$~meV; SVD: $-0.51\pm0.14$~meV & cluster, $12^{3}$, $\tau=240$~eV$^{-1}$, $\Gamma$ \\
-$E_{0}$, MCP minus SVD & $-0.33\pm0.22$~meV & cluster, $n=120$, $\tau=240$~eV$^{-1}$, $\Gamma$ \\
-step rate & $7\,\%$ lower ($3.94$ against $4.24\times10^{7}$ steps/s) & cluster, $n=120$, one run each \\
+$E_{0}$, MCP minus SVD & $+0.01\pm0.10$~meV & cluster, $n=120$, $\tau=240$~eV$^{-1}$, $\Gamma$ \\
+step rate & $25\,\%$ higher ($5.17$ against $4.13\times10^{7}$ steps/s) & cluster, $n=120$, three legs each \\
 table build & $196$~s on one node & cluster, $n=120$ \\
 \end{tabular}
 \end{center}
-The bar of $1$~meV set for the systematic error is met on $12^{3}$ against the uncompressed vertex, and at $n=120$ MCP agrees with the SVD tables within $0.33\pm0.22$~meV. MCP is not faster; what it offers is the memory.
+The bar of $1$~meV set for the systematic error is met on $12^{3}$ against the uncompressed vertex, and at $n=120$ MCP agrees with the SVD tables within $0.01\pm0.10$~meV. MCP is also faster, by $25\,\%$.
 
 \paragraph{MCP as the standard (2026-12-21).}
 Decision: the short-range vertex of CPU runs is MCP from now on. \texttt{ironmc cpu run <n>} uses the table \texttt{datasets/LiF/table-n<n>-mcp-s24-r32.rmcmcp} (built by \texttt{ironmc tables mcp <n>}, moved there by \texttt{ironmc tables promote <n> --mcp}) and stops if it does not exist; \texttt{--svd} selects the SVD tables. A run directory keeps the representation it was started with, so existing SVD runs continue as SVD without a flag. An MCP run no longer reads the SVD arrays: \texttt{VertexTable::load\_without\_svd} reads the energies, the eigenvectors and the long-range vertex from the table file and seeks past the rest. Checked on $12^{3}$: the run is bit-identical to one with the full table loaded, and the peak memory with the uncompressed table as base falls from $767$ to $17$~MB. At $n=120$ the node then holds the $5.8$~GiB MCP table and about $0.6$~GiB of other arrays (computed from the array sizes, not measured) instead of $72$~GiB more. The table file itself must still be on disk. The builder also skips the SVD arrays, and its default subgrid is now the smallest divisor of $n$ that is at least $8$ ($10^{3}$ momenta for $n=60$ and $100$), since the whole grid is not feasible when $8$ does not divide $n$.
 
 \paragraph{Open.}
-(i) The bias against the uncompressed vertex is settled for $12^{3}$ and $\Gamma$ only (below $1$~meV, equal to the SVD within $0.16$~meV); at $n=120$ and $\Gamma$ MCP equals the SVD within $0.33\pm0.22$~meV. A non-zero external momentum is untested, and CPU dispersion sweeps now use MCP by default. (ii) The step rate at $n=120$ should be measured again now that an MCP run no longer holds the SVD arrays (it was $7\,\%$ lower with them in memory). The MCP tables for the other production grids are not built yet, and a base file without the SVD arrays (so that the $72$~GiB file can leave the disk) does not exist. (iii) The energy difference at $n=120$ has an error of $0.22$~meV from one run each; a second leg of both runs brings it to $0.16$~meV. (iv) The GPU kernel has no MCP path. (v) Larger support and rank together ($N_{R}=249$ at $R=64$) and a fit on $16^{3}$: at $N_{R}=249$ a factor has $996$ parameters per component against $1728$ grid points on $12^{3}$, so a larger support needs a finer fit grid.
+(i) The bias against the uncompressed vertex is settled for $12^{3}$ and $\Gamma$ only (below $1$~meV, equal to the SVD within $0.16$~meV); at $n=120$ and $\Gamma$ MCP equals the SVD within $0.01\pm0.10$~meV. A non-zero external momentum is untested, and CPU dispersion sweeps now use MCP by default. (ii) The MCP tables for the other production grids are not built yet, and a base file without the SVD arrays (so that the $72$~GiB file can leave the disk) does not exist. (iii) A profile that explains the cost of the SVD tables at $n=120$. (iv) The GPU kernel has no MCP path. (v) Larger support and rank together ($N_{R}=249$ at $R=64$) and a fit on $16^{3}$: at $N_{R}=249$ a factor has $996$ parameters per component against $1728$ grid points on $12^{3}$, so a larger support needs a finer fit grid.
 
 \section{Tucker next to SVD and MCP: what a comparison needs}
 \label{sec:tucker}
 
-Status 2026-12-23: the decomposition and its vertex error on $8^{3}$ are done (below); no Tucker kernel exists in the engine and no energy is measured. This section records how a Tucker decomposition enters the engine and which parts of a comparison need code here.
+Status 2026-12-23: the decomposition and its vertex error on $8^{3}$ are done (below); the native and the precontracted kernel exist in the engine (\texttt{src/factors.rs}); no energy and no step rate is measured. This section records how a Tucker decomposition enters the engine and which parts of a comparison need code here.
 
 \paragraph{The tensor.}
 EPW writes the short-range Wannier tensor $g(R_{e},R_{p},a,n,m)$ to \texttt{out/LiF.epmatwp}: raw little-endian complex f64 without record markers, Fortran order $(n,m,R_{e},a,R_{p})$ with the first index fastest, sizes $4\times4\times617\times6\times725$ ($655$~MiB). $R_{e}$ and $R_{p}$ are the electron and phonon lattice vectors, $a$ the atomic displacement, $n,m$ the Wannier orbitals of the final and initial electron. The sizes, the lattice vectors and their Wigner--Seitz degeneracies are in \texttt{epwdata.fmt}, \texttt{crystal.fmt} and \texttt{wigner.fmt}. The polar long-range part is not in this tensor (EPW removes it before the Wannier transform, \texttt{lpolar}); it is added analytically as $\glong$.
@@ -372,9 +383,9 @@ Let the two lattice-vector legs be compressed with ranks $r_{e}$ (electron) and 
   g^{\mathcal S}(\kv,\qv,\nu)=\sum_{\beta an}U^{*}_{n}(\kv+\qv)\,E_{\nu a}(\qv)\,v_{\beta a}(\qv)\,X_{\beta an}(\kv),
   \label{eq:tucker-pre}
 \end{equation}
-with $U$ the eigenvector of the conduction band and $E_{\nu a}(\qv)$ the phonon eigenvector with the zero-point amplitude. This is exact. It needs $24r_{p}+2r_{p}=26\,r_{p}$ numbers per grid point and, summing over $n$ first, about $30\,r_{p}$ terms. The electron rank $r_{e}$ appears in neither, so it can stay at its full value $512$. The core is gone: \eqref{eq:tucker-pre} is a product of an electron table and a phonon table, like the SVD but with the indices grouped as $(\kv,a,n)$ against $\qv$.
+with $U$ the eigenvector of the conduction band and $E_{\nu a}(\qv)$ the phonon eigenvector with the zero-point amplitude. This is exact. It needs $24r_{p}+2r_{p}=26\,r_{p}$ numbers per grid point and, summing over $\beta$ first, $24\,r_{p}$ terms plus about $30$ for the eigenvectors. The electron rank $r_{e}$ appears in neither, so it can stay at its full value $512$. The core is gone: \eqref{eq:tucker-pre} is a product of an electron table and a phonon table, like the SVD but with the indices grouped as $(\kv,a,n)$ against $\qv$.
 
-At $n=120$ and $r_{e}=r_{p}=100$: (ii) $3.9$~GiB and $9.6\times10^{5}$ terms, (iii) $33$~GiB and $3000$ terms; the SVD at $800$ has $72$~GiB and $800$ terms, MCP at $R=32$ has $5.8$~GiB and $64$. At $r_{p}=512$, the numerical rank, (iii) is the uncompressed vertex with $171$~GiB instead of the $738$~GiB of the $8192$-component table. All counted, not measured; (ii) and (iii) are not implemented.
+At $n=120$ and $r_{e}=r_{p}=100$: (ii) $3.9$~GiB and $9.6\times10^{5}$ terms, (iii) $33$~GiB and $2400$ terms; the SVD at $800$ has $72$~GiB and $800$ terms, MCP at $R=32$ has $5.8$~GiB and $64$. At $r_{p}=512$, the numerical rank, (iii) is the uncompressed vertex with $171$~GiB instead of the $738$~GiB of the $8192$-component table. All counted, not measured.
 
 \paragraph{Tucker ladder on $8^{3}$ (2026-12-23).}
 Raw Tucker of the Wannier tensor (\texttt{notebooks/tucker.py}), rebuilt as a dense tensor and evaluated through an SVD table that keeps every singular value. $\epsilon_{W}$ is the \emph{squared} relative Frobenius error of the Wannier tensor, ``Frobenius'' the relative (not squared) error of the contracted short-range vertex over $\qv\neq0$, $\Delta E^{(2)}$ the error of the second-order energy at $\Gamma$ in meV. Left: the same rank on both lattice-vector legs. Right: the electron leg at its full numerical rank $512$, which costs nothing in the evaluation \eqref{eq:tucker-pre}.
@@ -391,7 +402,7 @@ $150$ & $0.0039$ & $0.047$ & $-1.52$ & $0.0031$ & $0.043$ & $-0.99$ \\
 $200$ & $0.0030$ & $0.044$ & $+0.61$ & $0.0023$ & $0.040$ & $-0.52$ \\
 \end{tabular}
 \end{center}
-At $r_{e}=r_{p}=512$ the vertex error is $2\times10^{-8}$ and $\Delta E^{(2)}=0.00$~meV, so the route is correct. The SVD for comparison, without the cap of $100$ per pair: Frobenius $0.207$, $0.145$, $0.068$, $0.046$ and $\Delta E^{(2)}=+7.89, +13.56, +1.64, -1.13$~meV at budgets $200$, $400$, $800$, $1600$. Reading: (i) the Frobenius error of the SVD at $800$ is reached at $r_{e}=r_{p}=96$, or at $r_{p}=75$ with the electron leg exact. The latter needs $26\cdot75=1950$ numbers per grid point against $5600$, and about $2250$ products per evaluation against $800$ (counted). (ii) MCP at $R=32$ is better than all of them ($0.026$ with $448$ numbers), but it is fitted to the contracted vertex. (iii) $\Delta E^{(2)}$ changes sign along both ladders and does not order the ranks: rank $19$ looks as good as rank $150$ by cancellation. Only the sampler decides.
+At $r_{e}=r_{p}=512$ the vertex error is $2\times10^{-8}$ and $\Delta E^{(2)}=0.00$~meV, so the route is correct. The SVD for comparison, without the cap of $100$ per pair: Frobenius $0.207$, $0.145$, $0.068$, $0.046$ and $\Delta E^{(2)}=+7.89, +13.56, +1.64, -1.13$~meV at budgets $200$, $400$, $800$, $1600$. Reading: (i) the Frobenius error of the SVD at $800$ is reached at $r_{e}=r_{p}=96$, or at $r_{p}=75$ with the electron leg exact. The latter needs $26\cdot75=1950$ numbers per grid point against $5600$, and about $1800$ products per evaluation against $800$ (counted). (ii) MCP at $R=32$ is better than all of them ($0.026$ with $448$ numbers), but it is fitted to the contracted vertex. (iii) $\Delta E^{(2)}$ changes sign along both ladders and does not order the ranks: rank $19$ looks as good as rank $150$ by cancellation. Only the sampler decides.
 
 \paragraph{Which one is compared (decided 2026-12-23).}
 Both are measured in the sampler: (iii) as the best evaluation, (ii) as the direct implementation and the limit of small memory. A step rate needs a run past the warmup, not a converged energy, so the slow kernel is no obstacle. For (ii) the prediction
@@ -399,7 +410,7 @@ Both are measured in the sampler: (iii) as the best evaluation, (ii) as the dire
   \text{steps/s}=\frac{N_{\mathrm{chains}}}{T_{\mathrm{rest}}+e\,t_{\mathrm{eval}}},
   \label{eq:tucker-steprate}
 \end{equation}
-is written down first, with $T_{\mathrm{rest}}\approx2.75~\mu$s the time of one step of one chain without the vertex evaluation (SVD run at $n=120$: $128$ chains, $4.24\times10^{7}$ steps/s, $9\,\%$ of the step in the evaluation), $e=0.18$ the vertex evaluations per step and $t_{\mathrm{eval}}$ the time of one native evaluation with all chains running, not measured yet. This assumes an evaluation limited by arithmetic. The core has $7.7$~MB at $r=100$ in f32 but $31$~MB at $r=200$, about the L3 cache that $8$ cores share, so the assumption is doubtful from $r\approx150$ on. The run tests it.
+is written down first, with $T_{\mathrm{rest}}$ the time of one step of one chain without the vertex evaluation, $e=0.18$ the vertex evaluations per step and $t_{\mathrm{eval}}$ the time of one native evaluation with all chains running (numbers in Sec.~\ref{sec:native-optimised}; the first estimate $T_{\mathrm{rest}}\approx2.75~\mu$s took the evaluation as $9\,\%$ of a step, which is too little). This assumes an evaluation limited by arithmetic. The core has $7.7$~MB at $r=100$ in f32 but $31$~MB at $r=200$, about the L3 cache that $8$ cores share, so the assumption is doubtful from $r\approx150$ on. The run tests it.
 
 \paragraph{The same target for all forms.}
 MCP is fitted to the contracted vertex $g^{\mathcal S}(\kv,\qv,\nu)$ of the conduction band, while the SVD and Tucker above approximate the Wannier tensor, including parts the conduction band never uses. Part of the advantage of MCP is this choice of target and not its form. The SVD form can be fitted to the same target: with one phonon table $V$ shared by all orbital pairs,
@@ -407,7 +418,7 @@ MCP is fitted to the contracted vertex $g^{\mathcal S}(\kv,\qv,\nu)$ of the cond
   g^{\mathcal S}(\kv,\qv,\nu)\approx\sum_{\gamma=1}^{R}V_{\gamma}(\qv,\nu)\sum_{n}U^{*}_{n}(\kv+\qv)\,W_{\gamma n}(\kv),
   \label{eq:svd-shared}
 \end{equation}
-which has $10R$ numbers per grid point and about $5R$ terms. The squared error is quadratic in $V$ at fixed $W$ and separates over $(\qv,\nu)$, and quadratic in $W$ at fixed $V$ and separates over $\kv$, so alternating least squares applies. The Tucker form \eqref{eq:tucker-pre} is quadratic in $X$ and in $v$ in the same way. For fine grids the electron factors are written as short Fourier series, as in \eqref{eq:mcp-smooth}, and the phonon factors are solved per $\qv$.
+which has $10R$ numbers per grid point and $4R$ terms (the sum over $\gamma$ first, then the four orbitals). The squared error is quadratic in $V$ at fixed $W$ and separates over $(\qv,\nu)$, and quadratic in $W$ at fixed $V$ and separates over $\kv$, so alternating least squares applies. The Tucker form \eqref{eq:tucker-pre} is quadratic in $X$ and in $v$ in the same way. For fine grids the electron factors are written as short Fourier series, as in \eqref{eq:mcp-smooth}, and the phonon factors are solved per $\qv$.
 
 First test of \eqref{eq:svd-shared} on $8^{3}$ (2026-12-23): free factors, started from the SVD of $U_{n}(\kv+\qv)\,g^{\mathcal S}(\kv,\qv,\nu)$ as a matrix $(\kv,n)\times(\qv,\nu)$, $8$ sweeps, relative Frobenius error over $\qv\neq0$ against the uncompressed vertex.
 \begin{center}
@@ -446,13 +457,13 @@ with $g_{\mathrm{form}}$ the vertex computed from the tables. No energy and no M
 \begin{tabular}{lrrrr}
  & \multicolumn{2}{c}{native} & \multicolumn{2}{c}{optimised} \\
  & numbers & products & numbers & products \\\hline
-uncompressed & ($655$~MiB in total) & $4.3\times10^{7}$ & $13\,312$ & $15\,400$ \\
-SVD, budget $800$ & $5600$ & $5600$ & $5600$ & $800$ \\
-Tucker, $r_{e}=r_{p}=100$ & $300$ & $9.6\times10^{5}$ & $2600$ & $3000$ \\
+uncompressed & ($655$~MiB in total) & $4.3\times10^{7}$ & $13\,312$ & $12\,300$ \\
+SVD, budget $800$ & $5600$ & $4800$ & $5600$ & $800$ \\
+Tucker, $r_{e}=r_{p}=100$ & $300$ & $9.6\times10^{5}$ & $2600$ & $2400$ \\
 MCP, $R=32$ & $448$ & $1024$ & $448$ & $128$ \\
 \end{tabular}
 \end{center}
-Native uncompressed is the Wannier sum over $617\times725\times6\times4\times4$ elements; optimised uncompressed is \eqref{eq:tucker-pre} at $r_{p}=512$. The native SVD contracts the six displacements of each component with $E$. The native MCP contracts four electron factors with $U$ ($16R$) and two phonon factors with $E$ ($12R$) before the $4R$ products of \eqref{eq:mcp-cbm}. The native Tucker core ($96\,r_{e}r_{p}$ numbers) is stored once and not included. So the same factors cost $7$ to $320$ times more products when they are used as published. All of this is counted, not measured, and time does not follow products where memory traffic is the limit. An earlier example on our own code: storing the SVD factors with the component index innermost, at an unchanged number of products, shortened whole sampler runs on $8^{3}$ by a factor of $11$ (rank $50$) to $19$ (rank $100$) (Sec.~\ref{sec:layout}).
+Native uncompressed is the Wannier sum over $617\times725\times6\times4\times4$ elements; optimised uncompressed is \eqref{eq:tucker-pre} at $r_{p}=512$. The native SVD sums the components of each orbital pair for each of the six displacements and then applies $U$ and $E$. The native MCP contracts four electron factors with $U$ ($16R$) and two phonon factors with $E$ ($12R$) before the $4R$ products of \eqref{eq:mcp-cbm}. The native Tucker core ($96\,r_{e}r_{p}$ numbers) is stored once and not included. So the same factors cost $6$ to $400$ times more products when they are used as published. All of this is counted, not measured, and time does not follow products where memory traffic is the limit. An earlier example on our own code: storing the SVD factors with the component index innermost, at an unchanged number of products, shortened whole sampler runs on $8^{3}$ by a factor of $11$ (rank $50$) to $19$ (rank $100$) (Sec.~\ref{sec:layout}).
 
 \paragraph{Raw MCP: the method of the paper.}
 Luo \emph{et al.}\ (arXiv:2611.36608) fit \eqref{eq:mcp} with free factors on the coarse grid by gradient descent in PyTorch. The loss is the squared error over all orbital pairs, phonon modes and coarse momenta, with weights per mode. They quote
@@ -463,10 +474,46 @@ Luo \emph{et al.}\ (arXiv:2611.36608) fit \eqref{eq:mcp} with free factors on th
 \end{equation}
 with $\tilde g$ the approximation, $N_{b}$ the number of orbitals, $N_{a}$ of atoms, $N_{k}$, $N_{q}$ of coarse momenta. $\epsilon_{g}$ is the \emph{square} of the Frobenius errors quoted in this note. For our tensor ($N_{b}=4$, $N_{a}=2$, $N_{k}=N_{q}=512$) $p=2.85\times10^{-4}R$, i.e.\ $0.46\,\%$ at $R=16$ and $0.91\,\%$ at $R=32$. For LiF they report that about $0.1\,\%$ of the data is enough for accurate couplings. Our MCP so far is fitted to \eqref{eq:fit-loss} and is not this method. Raw MCP is therefore added to the comparison, on $8^{3}$, where $\epsilon_{g}(p)$ can be put next to their Fig.~2(a), and on $12^{3}$ with interpolated factors. In our fit the phonon factor is solved exactly instead of being descended on. The minimum is the same: by Hermiticity the momenta $\qv$ and $-\qv$ give the same equations, so $B_{\gamma}(\qv)$ and $B^{*}_{\gamma}(-\qv)$ can be solved as independent unknowns at one $\qv$. The weights, the training protocol, the constraint for acoustic phonons and the interpolation are in their Supplemental Material, which is not public (2026-12-23). Without it our raw MCP uses unit weights and Fourier interpolation of the factors, and is our reading of the method, not a reproduction. For the related compression of phonon interactions (arXiv:2503.05913) the group describes a plain PyTorch training loop and, for acoustic phonons, a penalty that keeps the deformation potential. Their polaron energy cannot be compared with ours: it is the hole polaron, ours is the electron polaron.
 
+\paragraph{The kernels (2026-12-23).}
+All evaluations of the table above exist (\texttt{src/factors.rs}; the optimised SVD and MCP ones in \texttt{src/vertex\_table.rs} and \texttt{src/mcp.rs}). ``Native'' means no contraction beforehand, not careless code: every kernel reads contiguous rows of complex f32, sums in f64, and does the longest sum first; the SVD and Tucker kernels, native or not, use the same AVX2 dot product. The MCP sum is now written with AVX2 as well, with the same order of operations, so its results did not change by a bit. The tables of the raw SVD and Tucker kernels are built from the factors at the start of a run. Checks: (i) on a small random tensor every kernel equals the double lattice sum written out term by term; (ii) on $12^{3}$ the native SVD and both Tucker kernels at $(r_{e},r_{p})=(19,19)$, $(200,200)$ and $(512,75)$ equal the existing tables of the same tensor within $2\times10^{-7}$ of the largest value, the rounding of f32; (iii) short sampler runs with equal seed have the same mean order in every digit for native and optimised evaluation. So the two columns of the table differ in cost only. The fitted SVD and Tucker forms have kernels but no table builder for production grids yet; that waits for the energies on $12^{3}$. \texttt{ironmc bench kernels} times all of them at random momenta.
+
+\paragraph{Kernel benchmark on a laptop (2026-12-23).}
+Vertex evaluations per second at random momenta on the $40^{3}$ grid, tables of the real size with random entries, Intel Core Ultra 7 255U, $14$ threads (one run of $3$~s per entry; laptop clocks vary, so only large ratios count). ``Gain'' is optimised over native at the same factors:
+\begin{center}
+\begin{tabular}{lrrrr}
+ & native & optimised & gain, $14$ threads & gain, $1$ thread \\\hline
+uncompressed & $96$ & $4.9\times10^{5}$ & $5100$ & $2000$ \\
+SVD, budget $800$ & $1.1\times10^{6}$ & $4.6\times10^{6}$ & $4.2$ & $4.0$ \\
+Tucker, $r_{e}=r_{p}=100$ & $5.1\times10^{3}$ & $1.5\times10^{6}$ & $300$ & $160$ \\
+Tucker, $r_{e}=r_{p}=200$ & $1.1\times10^{3}$ & $8.3\times10^{5}$ & $770$ & $470$ \\
+MCP, $R=32$ & $2.7\times10^{6}$ & $1.5\times10^{7}$ & $5.7$ & $2.7$ \\
+MCP, $R=64$ & $1.6\times10^{6}$ & $9.5\times10^{6}$ & $5.8$ & $3.8$ \\
+shared SVD, $R=64$ & & $9.7\times10^{6}$ & & \\
+\end{tabular}
+\end{center}
+The reading for the comparison: with native evaluation Tucker at $r=100$ is $200$ times slower than the native SVD; contracted beforehand it is $3$ times slower than the optimised SVD. The order of the methods (MCP, SVD, Tucker) is the same in both columns, the distances are not.
+
+\paragraph{Predicted step rates at $n=120$ (written down before the runs, 2026-12-23).}
+With \eqref{eq:tucker-steprate}, $e=0.18$ evaluations per step, and $t_{\mathrm{eval}}=s\,t_{\mathrm{laptop}}$ with $t_{\mathrm{laptop}}$ the $14$-thread time above. The two unknowns follow from the two measured rates (SVD $4.13$, MCP $5.17\times10^{7}$ steps/s): $s=1.65$, $T_{\mathrm{rest}}=2.20~\mu$s. In steps/s for one zen3 node:
+\begin{center}
+\begin{tabular}{lrr}
+ & native & optimised \\\hline
+uncompressed & $3\times10^{3}$ & $1.2\times10^{7}$ \\
+SVD, budget $800$ & $2.2\times10^{7}$ & ($4.13\times10^{7}$) \\
+Tucker, $r_{e}=r_{p}=50$ & $6\times10^{5}$ & \\
+Tucker, $r_{e}=r_{p}=100$ & $1.6\times10^{5}$ & $2.6\times10^{7}$ \\
+Tucker, $r_{e}=r_{p}=200$ & $3\times10^{4}$ & $1.8\times10^{7}$ \\
+MCP, $R=32$ & $3.4\times10^{7}$ & ($5.17\times10^{7}$) \\
+MCP, $R=64$ & $2.7\times10^{7}$ & $4.9\times10^{7}$ \\
+shared SVD, $R=64$ & & $4.9\times10^{7}$ \\
+\end{tabular}
+\end{center}
+These are rough: one factor $s$ for kernels limited by memory and by arithmetic cannot be right for both, and the times come from another machine and a smaller grid. They will be made again with the kernel times of a cluster node.
+
 \paragraph{Reference and error bars on $12^{3}$ (2026-12-23).}
 The accuracy runs read the vertex from an array that holds $g(\kv,\qv,\nu)$ for all grid momenta (\texttt{src/lookup.rs}, $96\,n^{6}$ bytes). The compression then does not affect the step rate, and all vertices are compared at the same number of steps. The uncompressed reference (\texttt{systematics.compare.n12-full}, $128$ chains, $\tau=240$~eV$^{-1}$, $5.1\times10^{10}$ steps in $508$~s) gives $E_{0}=-0.173967\pm0.000030$~eV at $1.01\times10^{8}$ steps/s; the $8192$-component table ran at $5.8\times10^{6}$. It agrees with the earlier $-0.174104\pm0.000081$~eV ($6.3\times10^{9}$ steps, other seed) within $1.6$ standard errors. One such run per vertex resolves a bias of $0.13$~meV at three standard errors ($\sqrt2\cdot0.030=0.042$~meV per difference). The biases quoted in Sec.~\ref{sec:mcp} come from runs of equal but $16$ times shorter length. They are not combined with the new reference, because a bias that shrinks with the run length would cancel only between runs of equal length; SVD at $800$ and MCP at $R=32$ are repeated.
 
 \paragraph{Fewer numbers are not a faster sampler.}
-The paper states that the speedup of MCP is proportional to $1/p$, and quotes factors of about $90$ (Si) and $500$ (MoS$_{2}$) for the interpolation of couplings. That is the cost of the coupling alone. In our sampler at $n=120$ MCP at $R=32$ needs $12.5$ times less memory than the SVD at $800$, and the step rate was $7\,\%$ lower (one run each, Sec.~\ref{sec:mcp}). The likely reason is that the vertex evaluation takes only $9\,\%$ of a step there, so even a free vertex gains about $10\,\%$. It was $76\,\%$ before the engine work of Sec.~\ref{sec:cpu-2026-12}, which reduced the number of evaluations per step and their cost and raised the step rate at $n=120$ from $1.88\times10^{6}$ to about $4\times10^{7}$ steps/s with the same rank-$800$ tables, i.e.\ without any change of the compression. Against a native evaluation we expect a large gain from MCP; this is not measured. Which part of a speedup belongs to the compression and which to the implementation can only be told if both evaluations are measured for the same factors.
+The paper states that the speedup of MCP is proportional to $1/p$, and quotes factors of about $90$ (Si) and $500$ (MoS$_{2}$) for the interpolation of couplings. That is the cost of the coupling alone. In our sampler at $n=120$ MCP at $R=32$ needs $12.5$ times less memory than the SVD at $800$, and the step rate is $25\,\%$ higher (Sec.~\ref{sec:mcp}): most of a step is not the vertex. The vertex took $76\,\%$ of a step before the engine work of Sec.~\ref{sec:cpu-2026-12}, which reduced the number of evaluations per step and their cost and raised the step rate at $n=120$ from $1.88\times10^{6}$ to about $4\times10^{7}$ steps/s with the same rank-$800$ tables, i.e.\ without any change of the compression. The kernel benchmark below separates the two. Which part of a speedup belongs to the compression and which to the implementation can only be told if both evaluations are measured for the same factors.
 
 \end{document}

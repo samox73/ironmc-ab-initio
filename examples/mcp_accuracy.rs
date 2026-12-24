@@ -257,7 +257,7 @@ fn main() -> Result<()> {
                     &format!("mcp {rank}"),
                     bytes,
                     frobenius(&short_all(&full, |k, q, nu| {
-                        model.mcp.short(k, full.wrap_add(k, q), q, nu)
+                        model.short.short(k, full.wrap_add(k, q), q, nu)
                     })),
                     e2(&full, |q, nu| model.vertex_index(0, q, nu)),
                     energy(path, model)?,

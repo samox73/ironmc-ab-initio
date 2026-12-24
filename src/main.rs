@@ -10,6 +10,9 @@ use rmc_ab_initio::eph_svd::{DEFAULT_TOL, EphSvd, MAX_RANK};
 use rmc_ab_initio::epw::{Crystal, EpmatWp, EpwData, Wigner};
 use rmc_ab_initio::flat::FlatDiagram;
 use rmc_ab_initio::flat::batched::BatchedRunOutput;
+use rmc_ab_initio::factors::{
+    FactorModel, NativeSvd, NativeTucker, PreTucker, ShortVertex, TuckerFactors, phonon_eigenvectors,
+};
 use rmc_ab_initio::lookup::LookupModel;
 use rmc_ab_initio::mcp::{BuildInputs, McpModel, McpTable, SmoothFit};
 use rmc_ab_initio::model::{ReducedModel, regular_grid};
@@ -424,10 +427,9 @@ fn write_run_metadata(
     svd_rank: usize,
     // The external momentum this run samples (fractional coordinates).
     p_ext: nalgebra::Vector3<f64>,
-    // MCP factor file and rank, if the short-range vertex is MCP (`run-cpu --mcp`).
-    mcp: Option<(&Path, usize)>,
-    // File with the short-range vertex itself (`run-cpu --vertex`).
-    vertex: Option<&Path>,
+    // What replaces the table's SVD vertex (`run-cpu --mcp`, `--tucker`, …); empty
+    // for the table's own.
+    vertex: serde_json::Map<String, serde_json::Value>,
 ) -> BoxResult<()> {
     let mut metadata = serde_json::json!({
         "engine": engine,
@@ -437,17 +439,7 @@ fn write_run_metadata(
         "table": table_path.file_name().map(|name| name.to_string_lossy()),
         "p_ext": [p_ext.x, p_ext.y, p_ext.z],
     });
-    // Only present for MCP runs, so the files of SVD runs are unchanged and a
-    // run dir cannot be continued in the other representation (check below).
-    if let Some((path, rank)) = mcp {
-        metadata["mcp"] = serde_json::json!({
-            "file": path.file_name().map(|name| name.to_string_lossy()),
-            "rank": rank,
-        });
-    }
-    if let Some(path) = vertex {
-        metadata["vertex"] = serde_json::json!(path.file_name().map(|name| name.to_string_lossy()));
-    }
+    metadata.as_object_mut().unwrap().extend(vertex);
     let path = out_dir.join("run-metadata.json");
     if path.exists() {
         let recorded: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
@@ -680,8 +672,7 @@ fn run_flat_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         table.grid_n,
         table.s.len(),
         config.p_ext,
-        None,
-        None,
+        Default::default(),
     )?;
     let model = Arc::new(AbInitioModel::new(table));
     let chain_offset = rank * config.chains;
@@ -824,6 +815,11 @@ fn mcp_table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
 /// `--lookup true` evaluates the chosen vertex once at every (k, q, ν) and runs
 /// on that array (`LookupModel`). Small grids only. The trajectory does not
 /// change, so it is not recorded in the metadata; the step rate does.
+/// `--tucker <factors>` (`tucker.py export`) evaluates Tucker factors with the
+/// core contracted beforehand, `--native true` evaluates them as they are; without
+/// `--tucker` it does so for the SVD factors of the table's budget, decomposed
+/// again from `--dataset`. The kernels and their tables are in `factors.rs`; the
+/// tables are built at the start of the run.
 /// `--vertex <file>` takes the short-range vertex from such an array on disk
 /// (`LookupModel::add_short`); the file name is recorded.
 fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
@@ -859,17 +855,24 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     // table's SVD short-range vertex, everything else stays the table's.
     let mcp_path = options.remove("--mcp").map(PathBuf::from);
     let vertex_path = options.remove("--vertex").map(PathBuf::from);
-    if vertex_path.is_some() && mcp_path.is_some() {
-        return Err("--vertex and --mcp exclude each other".into());
+    let tucker_path = options.remove("--tucker").map(PathBuf::from);
+    let native: bool = take(&mut options, "--native", Some(false))?;
+    let dataset: PathBuf = take(&mut options, "--dataset", Some("datasets/LiF".into()))?;
+    let other_vertices = [&vertex_path, &mcp_path, &tucker_path].into_iter().flatten().count();
+    if other_vertices > 1 {
+        return Err("--vertex, --mcp and --tucker exclude each other".into());
+    }
+    if native && (vertex_path.is_some() || mcp_path.is_some()) {
+        return Err("--native goes with --tucker or with the SVD of the table".into());
     }
     let lookup = take(&mut options, "--lookup", Some(false))? || vertex_path.is_some();
     if let Some(unknown) = options.keys().next() {
         return Err(format!("unknown option {unknown}").into());
     }
 
-    // An MCP or --vertex run does not read the SVD arrays (72 GiB at n = 120). Its
-    // metadata still records the rank of the table file, which names the file.
-    let (table, svd_rank) = if mcp_path.is_some() || vertex_path.is_some() {
+    // Only an SVD run reads the SVD arrays (72 GiB at n = 120). The metadata of
+    // the others still record the rank of the table file, which names the file.
+    let (table, svd_rank) = if native || other_vertices > 0 {
         (VertexTable::load_without_svd(&table_path)?, VertexTable::load_head(&table_path)?.s.len())
     } else {
         let table = VertexTable::load(&table_path)?;
@@ -881,6 +884,28 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         Some(path) => Some(McpTable::load(path, table.grid_n, table.nmodes)?),
         None => None,
     };
+    let epw = EpwData::read(dataset.join("epwdata.fmt"));
+    let tucker = match &tucker_path {
+        Some(path) => Some(TuckerFactors::load(path, epw.as_ref().map_err(|e| e.to_string())?)?),
+        None => None,
+    };
+    // What replaces the table's SVD vertex. Absent for SVD runs, so their files
+    // are unchanged and a run dir cannot be continued in another representation.
+    let mut vertex = serde_json::Map::new();
+    let name = |path: &Path| path.file_name().map(|name| name.to_string_lossy().into_owned());
+    if let (Some(path), Some(mcp)) = (&mcp_path, &mcp) {
+        vertex.insert("mcp".into(), serde_json::json!({"file": name(path), "rank": mcp.rank}));
+    }
+    if let (Some(path), Some(t)) = (&tucker_path, &tucker) {
+        let ranks = [t.rank_e, t.rank_p];
+        vertex.insert("tucker".into(), serde_json::json!({"file": name(path), "ranks": ranks}));
+    }
+    if let Some(path) = &vertex_path {
+        vertex.insert("vertex".into(), serde_json::json!(name(path)));
+    }
+    if native {
+        vertex.insert("native".into(), true.into());
+    }
     write_run_metadata(
         &out_dir,
         rank,
@@ -889,12 +914,60 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         table.grid_n,
         svd_rank,
         config.p_ext,
-        mcp_path.as_deref().zip(mcp.as_ref().map(|mcp| mcp.rank)),
-        vertex_path.as_deref(),
+        vertex,
     )?;
-    let model: Arc<dyn Model> = match mcp {
-        Some(mcp) => Arc::new(McpModel::new(AbInitioModel::new(table.clone()), mcp)),
-        None => Arc::new(AbInitioModel::new(table.clone())),
+    let base = AbInitioModel::new(table.clone());
+    let model: Arc<dyn Model> = if let Some(mcp) = mcp {
+        Arc::new(McpModel::new(base, mcp))
+    } else if tucker.is_some() || native {
+        let (epw, started) = (epw?, Instant::now());
+        let crystal = Crystal::read(dataset.join("crystal.fmt"))?;
+        let wigner = Wigner::read(dataset.join("wigner.fmt"))?;
+        let evec = phonon_eigenvectors(&epw, &crystal, &wigner, &table)?;
+        let (model, bytes): (Arc<dyn Model>, usize) = match tucker {
+            Some(t) if native => {
+                let short = NativeTucker::build(&t, &wigner, &table, evec);
+                let bytes = short.bytes();
+                (Arc::new(FactorModel::new(base, short)), bytes)
+            }
+            Some(t) => {
+                let short = PreTucker::build(&t, &wigner, &table, evec);
+                let bytes = short.bytes();
+                (Arc::new(FactorModel::new(base, short)), bytes)
+            }
+            None => {
+                let epmat = EpmatWp::read(
+                    epmatwp_path(&dataset)?,
+                    epw.nbnd,
+                    epw.nrr_k,
+                    epw.nmodes,
+                    epw.nrr_g,
+                )?;
+                let svd = EphSvd::compress_global(&epmat, DEFAULT_TOL, MAX_RANK, svd_rank);
+                let head = VertexTable::load_head(&table_path)?;
+                let same = |(new, old): (&f64, &f64)| (new - old).abs() <= 1e-9 * old.abs();
+                if svd.pair_offsets != head.pair_offsets || !svd.s.iter().zip(&head.s).all(same) {
+                    return Err(format!(
+                        "--native: the SVD of {} with budget {svd_rank} and cap {MAX_RANK} is not \
+                         the one of {}",
+                        dataset.display(),
+                        table_path.display()
+                    )
+                    .into());
+                }
+                let short = NativeSvd::build(&svd, &wigner, &table, evec);
+                let bytes = short.bytes();
+                (Arc::new(FactorModel::new(base, short)), bytes)
+            }
+        };
+        log::info!(
+            "short-range factors: {:.2} GiB, built in {:.0} s",
+            bytes as f64 / 2_f64.powi(30),
+            started.elapsed().as_secs_f64()
+        );
+        model
+    } else {
+        Arc::new(base)
     };
     let model = if lookup {
         let started = Instant::now();
@@ -1078,8 +1151,7 @@ fn run_gpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         table.grid_n,
         table.s.len(),
         config.p_ext,
-        None,
-        None,
+        Default::default(),
     )?;
     let model = Arc::new(AbInitioModel::new(table));
     let chain_offset = rank * config.chains;
