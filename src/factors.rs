@@ -48,6 +48,18 @@ pub trait ShortVertex: Send + Sync {
     fn clear_modes_below_cutoff(&mut self, _base: &VertexTable) {}
 }
 
+impl ShortVertex for Box<dyn ShortVertex> {
+    fn short(&self, base: &VertexTable, k: usize, kp: usize, q: usize, nu: usize) -> Cf {
+        (**self).short(base, k, kp, q, nu)
+    }
+    fn bytes(&self) -> usize {
+        (**self).bytes()
+    }
+    fn clear_modes_below_cutoff(&mut self, base: &VertexTable) {
+        (**self).clear_modes_below_cutoff(base)
+    }
+}
+
 /// [`AbInitioModel`] with the SVD short-range vertex replaced by another one;
 /// energies, the long-range vertex and the phonon proposal are the base's.
 pub struct FactorModel<S> {
@@ -682,7 +694,11 @@ mod tests {
             out * RY_TO_EV
         }
 
-        fn assert_is(&self, kernel: &dyn ShortVertex, expected: impl Fn(usize, usize, usize) -> Cf) {
+        fn assert_is(
+            &self,
+            kernel: &dyn ShortVertex,
+            expected: impl Fn(usize, usize, usize) -> Cf,
+        ) {
             // f32 tables: errors are relative to the largest value.
             let (mut error, mut largest) = (0.0_f64, 0.0_f64);
             for i in 0..self.base.len().pow(2) * NM {
@@ -763,8 +779,7 @@ mod tests {
             let (kp, mq, mut out) = (base.wrap_add(k, q), base.neg(q), Cf::new(0.0, 0.0));
             let f = |p, g, i, ac| electron[((p * rank + g) * NB + i) * 2 + ac];
             for x in 0..rank * NM * NB * NB {
-                let (j, i, a, g) =
-                    (x % NB, x / NB % NB, x / (NB * NB) % NM, x / (NB * NB * NM));
+                let (j, i, a, g) = (x % NB, x / NB % NB, x / (NB * NB) % NM, x / (NB * NB * NM));
                 let b = |q| phonon[(q * rank + g) * NM + a];
                 out += evec[(q * NM + nu) * NM + a]
                     * base.cbm(kp)[i].conj()
@@ -794,13 +809,14 @@ mod tests {
                 }
                 for nu in 0..NM {
                     let sum = |f: &dyn Fn(usize) -> Cf| -> C32 {
-                        f32c((0..NM).map(|a| evec[(p * NM + nu) * NM + a] * f(a)).sum::<Cf>()
-                            * RY_TO_EV)
+                        f32c(
+                            (0..NM).map(|a| evec[(p * NM + nu) * NM + a] * f(a)).sum::<Cf>()
+                                * RY_TO_EV,
+                        )
                     };
                     let at = ((p * NM + nu) * rank + g) * 2;
                     table.ptab[at] = sum(&|a| phonon[(p * rank + g) * NM + a]);
-                    table.ptab[at + 1] =
-                        sum(&|a| phonon[(base.neg(p) * rank + g) * NM + a].conj());
+                    table.ptab[at + 1] = sum(&|a| phonon[(base.neg(p) * rank + g) * NM + a].conj());
                 }
             }
         }
@@ -818,5 +834,46 @@ mod tests {
                 })
                 .sum()
         });
+    }
+    #[test]
+    fn a_raw_mcp_fit_gives_the_same_vertex_native_and_contracted() {
+        use crate::mcp::{RawMcp, SmoothFit};
+        let mut s = Setup::new();
+        let (rank, vectors) = (3, vec![[0, 0, 0], [1, 0, -1], [0, 2, 1]]);
+        let count = vectors.len() * rank;
+        let (alpha, zeta) = (random(&mut s.rng, count * NB), random(&mut s.rng, count * NB));
+        let beta = random(&mut s.rng, count * NM);
+        let sum = |p: usize, coef: &[Cf], inner: usize, x: usize, gamma: usize| -> Cf {
+            (vectors.iter().enumerate())
+                .map(|(r, &v)| phase(s.base.point(p), v) * coef[(r * inner + x) * rank + gamma])
+                .sum()
+        };
+        let direct = |k: usize, q: usize, nu: usize| -> Cf {
+            let (base, kp, mq) = (&s.base, s.base.wrap_add(k, q), s.base.neg(q));
+            let u = |p, coef: &[Cf], g| -> Cf {
+                (0..NB).map(|i| base.cbm(p)[i] * sum(p, coef, NB, i, g)).sum()
+            };
+            let b = |f: &dyn Fn(usize) -> Cf| -> Cf {
+                (0..NM).map(|a| s.evec[(q * NM + nu) * NM + a] * f(a)).sum()
+            };
+            (0..rank)
+                .map(|g| {
+                    u(kp, &alpha, g).conj() * b(&|a| sum(q, &beta, NM, a, g)) * u(k, &zeta, g)
+                        + u(kp, &zeta, g).conj()
+                            * b(&|a| sum(mq, &beta, NM, a, g).conj())
+                            * u(k, &alpha, g)
+                })
+                .sum()
+        };
+        let electron = SmoothFit {
+            rank,
+            nbnd: NB,
+            vectors: vectors.clone(),
+            alpha: alpha.clone(),
+            zeta: zeta.clone(),
+        };
+        let fit = RawMcp { electron, nmodes: NM, beta: beta.clone() };
+        s.assert_is(&fit.native(&s.base, s.evec.clone()), direct);
+        s.assert_is(&fit.table(&s.base, &s.evec), direct);
     }
 }

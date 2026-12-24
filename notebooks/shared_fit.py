@@ -22,12 +22,16 @@ series. No random numbers.
 
     shared_fit.py fit   <svd|tucker> <g.bin> <evec.bin> <phonon.bin> <fit.npz> <rank>
     shared_fit.py apply <fit.npz> <g.bin> <evec.bin> <phonon.bin> [<fitted g.bin>]
+    shared_fit.py export <fit.npz> <fit.rmcsfit>
     shared_fit.py check
 
 The three inputs come from `GRID_N=<n> cargo run --release --example
 mcp_accuracy -- dump <g.bin> <evec.bin> <phonon.bin>`. `apply` prints the
 relative Frobenius error on the grid of the dump and writes the fitted vertex
 in the format of `<g.bin>`, for `ironmc cpu run <n> --vertex <fitted g.bin>`.
+
+`export` writes the parameters for the `mcp-table` subcommand of the Rust
+binary, which builds the table on a production grid without a vertex dump.
 
 `fit` keeps its state in `<fit.npz>.partial` and continues from it if it was killed.
 
@@ -261,6 +265,15 @@ def main():
         print(f"frobenius {error:.4e} on grid {n}")
         if len(args) > 4:
             fitted.transpose(0, 1).contiguous().numpy().tofile(args[4])
+    elif mode == "export":
+        # The file `SharedFit::load` (src/fitted.rs) reads: coef[(R, m), (column, n)].
+        saved = np.load(args[0])
+        form, coef, vectors = str(saved["form"]), saved["coef"], saved["vectors"]
+        rank = coef.shape[1] // NBND // columns(form, 1)
+        with open(args[1], "wb") as out:
+            out.write(b"RMCSHRF1")
+            out.write(np.array([form == "tucker", rank, len(vectors), NBND], "<u8").tobytes())
+            out.write(vectors.astype("<i8").tobytes() + coef.astype("<c16").tobytes())
     else:
         sys.exit(__doc__)
 

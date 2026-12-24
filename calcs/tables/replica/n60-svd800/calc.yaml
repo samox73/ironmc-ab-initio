@@ -1,0 +1,13 @@
+title: SVD table at 60³, budget 800
+status: open
+question: Production SVD table; every other vertex on this grid also takes its energies, eigenvectors and long-range part from it.
+run: ironmc tables build 60 --out datasets/LiF/table-n60-r800-f32.rmcvtab
+slurm:
+  partition: replica-xeon
+  time: 24:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-24T18:13:01+01:00
+closed_at: null
+outcome: null
+notes: []

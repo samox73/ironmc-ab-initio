@@ -31,7 +31,7 @@ REPLICA_REPO       := /data/recker/rmc/ironmc-ab-initio
 
 .DEFAULT_GOAL := download
 
-.PHONY: download upload-epw upload-mcp upload-compare upload-compare-replica download-replica sync-replica mount-vsc unmount-vsc build-vsc
+.PHONY: download upload-epw upload-mcp upload-compare upload-compare-replica download-replica mount-vsc unmount-vsc build-vsc
 
 # The gitignored outputs worth having locally: batches.h5 and the diagnostics
 # files (the notebooks' input), the parameters of fits (*.npz) and the job logs. Dumps and checkpoints (*.bin)
@@ -78,18 +78,19 @@ upload-compare:
 	ssh -S none -p $(VSC_PORT) $(VSC_HOST) mkdir -p $$dest
 	rsync -avP --relative -e 'ssh -S none -p $(VSC_PORT)' ...($$files | each {|f| $$"datasets/LiF/./($$f)" }) $$"$(VSC_HOST):($$dest)/"
 
-# replica also needs the EPW tensor and the two tables that `make upload-mcp` sent to VSC-5.
+# replica also needs the EPW tensor, the two tables that `make upload-mcp` sent to
+# VSC-5, the 8³ grid of the raw MCP fits, and the Tucker factors that runs on
+# large grids are made from (`notebooks/tucker.py export`; e512-p512 is uncompressed).
+REPLICA_FILES := $(COMPARE_FILES) out/LiF.epmatwp mcp-accuracy-n12-full-f32.rmcvtab \
+                 mcp-accuracy-n12-r800-f32.rmcvtab mcp-accuracy-n8-full-f32.rmcvtab \
+                 mcp-fits/{g,evec,phonon}-n8.bin tucker/LiF-tucker-{e512-p512,e53-p53,e96-p96,e200-p200}.rmctuck
 upload-compare-replica:
-	@let files = ("$(COMPARE_FILES) out/LiF.epmatwp mcp-accuracy-n12-full-f32.rmcvtab mcp-accuracy-n12-r800-f32.rmcvtab" | split row " ") | each {|p| glob $$"datasets/LiF/($$p)" } | flatten | path relative-to ("datasets/LiF" | path expand)
+	@let files = ("$(REPLICA_FILES)" | split row " ") | each {|p| glob $$"datasets/LiF/($$p)" } | flatten | path relative-to ("datasets/LiF" | path expand)
 	ssh $(REPLICA) test -d $(REPLICA_REPO)/datasets/LiF
 	rsync -avP --relative ...($$files | each {|f| $$"datasets/LiF/./($$f)" }) "$(REPLICA):$(REPLICA_REPO)/datasets/LiF/"
 
 download-replica:
 	@rsync -avP --prune-empty-dirs "--include=*/" "--include=*.h5" "--include=*.out" "--include=*.npz" "--exclude=*" "$(REPLICA):$(REPLICA_REPO)/calcs" ./
-
-sync-replica:
-	rsync -avP --exclude=/target/ --exclude=/mcforge/ ../ironmc/ $(REPLICA):~/ironmc/
-	rsync -avP --exclude=/target/ --exclude=/target-cuda/ --exclude=/.worktrees/ --exclude=/runs/ --exclude=/runs-vsc/ ./ $(REPLICA):~/ironmc-ab-initio/
 
 # The cluster's runs/ archive mounts at ./runs-vsc, beside the local ./runs.
 mount-vsc:

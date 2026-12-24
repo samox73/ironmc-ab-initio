@@ -20,7 +20,10 @@
 //! `<steps per chain>` = 0 skips the sampler. The factor files must be on the
 //! grid of `GRID_N` (`mcp_fit.py apply` writes them). A `.rmcvtab` file is a
 //! vertex table of another compression on that grid (an SVD budget, or a tensor
-//! rebuilt by `notebooks/tucker.py`), evaluated as it is.
+//! rebuilt by `notebooks/tucker.py`), evaluated as it is; a `.rmcfitted` file is
+//! a fitted SVD or Tucker form on that grid (`mcp-table`), and a fit of the
+//! uncompressed tensor (`mcp_raw.py export`) is put on the grid here, once
+//! contracted and once native.
 //!
 //! Progress goes to stderr: one line per sampler run with the time left, and
 //! with `PROGRESS=1` the engine's per-chain bars. Measured on 14 threads at
@@ -30,8 +33,10 @@ use num_complex::Complex64;
 use rayon::prelude::*;
 use rmc_ab_initio::eph_svd::{DEFAULT_TOL, EphSvd, MAX_RANK};
 use rmc_ab_initio::epw::{Crystal, EpmatWp, EpwData, Wigner};
+use rmc_ab_initio::factors::{FactorModel, ShortVertex, phonon_eigenvectors};
+use rmc_ab_initio::fitted::FittedTable;
 use rmc_ab_initio::longrange::quantized_eigenvectors;
-use rmc_ab_initio::mcp::{McpModel, McpTable};
+use rmc_ab_initio::mcp::{McpTable, RawMcp};
 use rmc_ab_initio::model_abinitio::AbInitioModel;
 use rmc_ab_initio::reconstruct::interpolate_d_polar;
 use rmc_ab_initio::vertex_table::{
@@ -250,18 +255,45 @@ fn main() -> Result<()> {
                     );
                     continue;
                 }
-                let mcp = McpTable::load(path, grid_n(), nm)?;
-                let (rank, bytes) = (mcp.rank, mcp.bytes() / len);
-                let model = Arc::new(McpModel::new(AbInitioModel::new(full.clone()), mcp));
-                row(
-                    &format!("mcp {rank}"),
-                    bytes,
-                    frobenius(&short_all(&full, |k, q, nu| {
-                        model.short.short(k, full.wrap_add(k, q), q, nu)
-                    })),
-                    e2(&full, |q, nu| model.vertex_index(0, q, nu)),
-                    energy(path, model)?,
-                );
+                let evec = || -> Result<Vec<Complex64>> {
+                    let epw = EpwData::read(lif("epwdata.fmt"))?;
+                    let crystal = Crystal::read(lif("crystal.fmt"))?;
+                    let wigner = Wigner::read(lif("wigner.fmt"))?;
+                    Ok(phonon_eigenvectors(&epw, &crystal, &wigner, &full)?)
+                };
+                // Boxed: only the values matter here, not the speed.
+                let kernels: Vec<(String, Box<dyn ShortVertex>)> = if RawMcp::is_file(path) {
+                    let fit = RawMcp::load(path)?;
+                    let (rank, evec) = (fit.electron.rank, evec()?);
+                    vec![
+                        (format!("raw mcp {rank}"), Box::new(fit.table(&full, &evec))),
+                        ("  native".into(), Box::new(fit.native(&full, evec))),
+                    ]
+                } else if path.ends_with(".rmcfitted") {
+                    match FittedTable::load(path, &full, evec()?)? {
+                        FittedTable::Svd(s) => vec![(format!("fit svd {}", s.rank), Box::new(s))],
+                        FittedTable::Tucker(t) => {
+                            vec![(format!("fit tuck {}", t.rank_p), Box::new(t))]
+                        }
+                    }
+                } else {
+                    let mcp = McpTable::load(path, grid_n(), nm)?;
+                    vec![(format!("mcp {}", mcp.rank), Box::new(mcp))]
+                };
+                for (name, kernel) in kernels {
+                    let bytes = kernel.bytes() / len;
+                    let model =
+                        Arc::new(FactorModel::new(AbInitioModel::new(full.clone()), kernel));
+                    row(
+                        &name,
+                        bytes,
+                        frobenius(&short_all(&full, |k, q, nu| {
+                            model.short.short(&full, k, full.wrap_add(k, q), q, nu)
+                        })),
+                        e2(&full, |q, nu| model.vertex_index(0, q, nu)),
+                        energy(path, model)?,
+                    );
+                }
             }
         }
         _ => return Err(usage.into()),

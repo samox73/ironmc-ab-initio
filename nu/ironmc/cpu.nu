@@ -30,7 +30,10 @@ export def run [
     --table: string               # table file instead of the one named by grid and --rank-table
                                   # (path relative to the repo root); its grid must be `grid`
     --mcp: string                 # MCP factor file instead of the standard one of the grid (path
-                                  # relative to the repo root)
+                                  # relative to the repo root); also a raw fit (*.rmcraw), whose
+                                  # table is made at the start of the run
+    --fitted: string              # table of a fitted SVD or Tucker form (`tables mcp` with such a
+                                  # fit; path relative to the repo root); needs --svd
     --svd                         # short-range vertex from the table's SVD arrays, not from MCP
     --lookup                      # tabulate g(k,q,ν) of the chosen vertex first and read from that
                                   # (same trajectory; 96·n⁶ bytes, so n ≤ 20 or so)
@@ -40,7 +43,8 @@ export def run [
     --tucker: string              # Tucker factors (notebooks/tucker.py export; path relative to the
                                   # repo root), core contracted beforehand; needs --svd
     --native                      # evaluate the factors as they are, eigenvectors applied per
-                                  # evaluation: those of --tucker, else the table's SVD; needs --svd
+                                  # evaluation: those of --tucker or the table's SVD (needs --svd),
+                                  # or those of a raw MCP fit (--mcp *.rmcraw)
     --p-ext: list<float>          # external momentum in fractional coords, e.g. [0.5 0.0 0.5] = X;
                                   # must be a grid point. Overrides the config's p_ext and becomes
                                   # part of the run's config — resubmit legs with the same value
@@ -70,8 +74,8 @@ export def run [
     } else {
         $data_root | path join $out_dir
     }
-    if ($vertex != null or $tucker != null or $native) and not $svd {
-        error make {msg: "--vertex, --tucker and --native replace the short-range vertex of the table: pass --svd with them"}
+    if ($vertex != null or $tucker != null or $fitted != null or ($native and $mcp == null)) and not $svd {
+        error make {msg: "--vertex, --tucker, --fitted and --native replace the short-range vertex of the table: pass --svd with them"}
     }
     if $svd and $mcp != null {
         error make {msg: "--svd and --mcp exclude each other"}
@@ -95,6 +99,7 @@ export def run [
     } else if $lookup { [--lookup "true"] } else { [] }
     let factor_args = ([]
         | append (if $tucker != null { [--tucker ($data_root | path join $tucker)] } else { [] })
+        | append (if $fitted != null { [--fitted ($data_root | path join $fitted)] } else { [] })
         | append (if $native { [--native "true"] } else { [] })
         | append [--dataset ($data_root | path join datasets LiF)])
     (cargo run --release -p rmc-ab-initio --

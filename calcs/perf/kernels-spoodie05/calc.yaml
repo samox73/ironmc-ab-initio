@@ -1,0 +1,13 @@
+title: Vertex evaluations per second at 120³
+status: open
+question: Kernel alone, random momenta, 1 and 40 threads on spoodie05 (2x Xeon Gold 6248). The predicted step rates of perf.cost-n120 are written down from this before those runs start.
+run: ironmc bench kernels 120 --threads "1,40" --only [svd:800 svd-native:800 mcp:32 mcp-native:32 mcp:64 mcp-native:64 mcp:128 mcp-native:128 shared:32 shared:64 shared:128 tucker:25 tucker:49 tucker:96 tucker:200 tucker:512 tucker-native:53:53 tucker-native:96:96 tucker-native:200:200 wannier-native]
+slurm:
+  partition: spoodie05
+  time: 04:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-24T18:13:02+01:00
+closed_at: null
+outcome: null
+notes: []

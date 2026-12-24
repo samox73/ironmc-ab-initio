@@ -1,0 +1,14 @@
+title: '12³: raw MCP, r64-seed0'
+status: open
+question: Bias of E₀ of MCP fitted to the uncompressed tensor on 8³, against the uncompressed vertex on this grid; 5.12e10 steps.
+run: ironmc cpu run 12 --lookup --table datasets/LiF/mcp-accuracy-n12-full-f32.rmcvtab --mcp datasets/LiF/mcp-fits/raw-r64-seed0.rmcraw
+slurm:
+  partition: replica-epyc
+  time: 04:00:00
+blocked_by:
+- fits.raw-mcp.r32-r64
+derived_from: null
+opened_at: 2026-12-24T18:13:00+01:00
+closed_at: null
+outcome: null
+notes: []

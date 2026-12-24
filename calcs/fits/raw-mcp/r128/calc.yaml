@@ -1,0 +1,13 @@
+title: 'Raw MCP fits: r128-seed0'
+status: open
+question: MCP factors of the uncompressed tensor on 8³ (all orbitals and displacements), 1500 iterations.
+run: ironmc fits raw-mcp --only [r128-seed0]
+slurm:
+  partition: spoodie05
+  time: 48:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-24T18:12:59+01:00
+closed_at: null
+outcome: null
+notes: []

@@ -1,0 +1,15 @@
+title: 'Step rate at 120³: raw Tucker 200, native, run a'
+status: open
+question: Steps per second and memory on spoodie05, 40 chains. Only the rate counts; the run is too short for an energy.
+run: ironmc cpu run 120 --svd --native --tucker datasets/LiF/tucker/LiF-tucker-e200-p200.rmctuck
+slurm:
+  partition: spoodie05
+  time: 24:00:00
+blocked_by:
+- tables.replica.n120-svd800
+- perf.kernels-spoodie05
+derived_from: null
+opened_at: 2026-12-24T18:13:03+01:00
+closed_at: null
+outcome: null
+notes: []

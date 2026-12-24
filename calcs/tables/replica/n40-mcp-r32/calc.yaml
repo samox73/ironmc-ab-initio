@@ -1,0 +1,14 @@
+title: MCP table at 40³, rank 32
+status: open
+question: Production MCP table; the job prints the error against the direct Wannier vertex (0.018 on 12³, 0.020 at 120³).
+run: ironmc tables mcp 40 --out datasets/LiF/table-n40-mcp-s24-r32.rmcmcp
+slurm:
+  partition: replica-xeon
+  time: 24:00:00
+blocked_by:
+- tables.replica.n40-svd800
+derived_from: null
+opened_at: 2026-12-24T18:13:01+01:00
+closed_at: null
+outcome: null
+notes: []
