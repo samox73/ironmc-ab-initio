@@ -817,3 +817,46 @@ Goal: compare the four representations of the short-range vertex in accuracy, co
 - `replica/queue.nu <group>…` replaces `queue-compare.nu`: any calculations, each behind its blockers. Tested with a fake Slurm.
 - New calculations: `fits.raw-mcp` (3 jobs, 9 fits), `systematics.compare-raw` (20 runs on 8³ and 12³), `tables.replica` (SVD 800 and MCP 32 at 20³ to 120³), `systematics.compare-grid` (uncompressed, SVD 800, MCP 32 on five grids, 9.6e10 steps), `perf.kernels-spoodie05`, `perf.cost-n120` (14 runs). The fitted SVD, the fitted Tucker and raw MCP are added to the last groups when the 12³ energies have fixed their ranks.
 - Native Tucker is timed at ranks 53, 96 and 200 instead of 50, 100 and 200, because those have energies on 12³.
+
+**Accuracy on 12³ (replica, 2026-12-24, `systematics.compare-replica`).** 31 compressed vertices and a second reference, 5.12e10 steps each. Reference: E₀ = -0.174020 ± 0.000021 eV, mean of the runs on replica (-0.174068 ± 0.000028) and VSC-5 (-0.173967 ± 0.000030). They differ by 2.5 standard errors; blocking, warmup and drift of all 32 runs show nothing wrong, so taken for chance. Error of a bias 0.04 meV. ε: relative Frobenius error of the contracted vertex on 12³. Bar: |bias| + 2σ < 1 meV. Numbers per grid point, optimised evaluation.
+
+| vertex | numbers | ε | bias [meV] | below the bar | Δ mean order | 10³ Δ sign |
+|---|---|---|---|---|---|---|
+| SVD raw, 200 | 1400 | 0.208 | -7.38 | no | +0.98 | -6.5 |
+| SVD raw, 400 | 2800 | 0.147 | +7.86 | no | -3.50 | +4.8 |
+| SVD raw, 800 | 5600 | 0.072 | -0.43 | yes | -0.11 | -0.1 |
+| SVD raw, 1600 | 11200 | 0.049 | -1.57 | no | +0.50 | -2.2 |
+| Tucker raw, (19,19) | 494 | 0.256 | +5.59 | no | -2.11 | -49.1 |
+| Tucker raw, (31,31) | 806 | 0.217 | -3.41 | no | -0.65 | -31.7 |
+| Tucker raw, (53,53) | 1378 | 0.141 | +0.05 | yes | -0.12 | -29.4 |
+| Tucker raw, (75,75) | 1950 | 0.090 | +3.21 | no | -1.04 | -7.3 |
+| Tucker raw, (96,96) | 2496 | 0.070 | +3.87 | no | -0.71 | -6.7 |
+| Tucker raw, (150,150) | 3900 | 0.051 | -0.44 | yes | +0.28 | -3.3 |
+| Tucker raw, (200,200) | 5200 | 0.047 | +0.43 | yes | -0.01 | -2.4 |
+| Tucker raw, (512,19) | 494 | 0.203 | -8.10 | no | +2.38 | -43.8 |
+| Tucker raw, (512,31) | 806 | 0.147 | +2.60 | no | -0.93 | -10.8 |
+| Tucker raw, (512,53) | 1378 | 0.095 | -3.17 | no | +1.32 | -24.4 |
+| Tucker raw, (512,75) | 1950 | 0.071 | +1.01 | no | -0.07 | -6.2 |
+| Tucker raw, (512,96) | 2496 | 0.058 | +1.53 | no | -0.23 | -4.0 |
+| Tucker raw, (512,150) | 3900 | 0.046 | +0.41 | yes | +0.01 | -3.4 |
+| Tucker raw, (512,200) | 5200 | 0.042 | +0.20 | yes | -0.02 | -2.9 |
+| SVD fitted, 16 | 160 | 0.130 | -0.11 | yes | -0.49 | +2.7 |
+| SVD fitted, 32 | 320 | 0.081 | -4.38 | no | +1.10 | -1.8 |
+| SVD fitted, 64 | 640 | 0.044 | -1.48 | no | +0.35 | -1.2 |
+| SVD fitted, 128 | 1280 | 0.028 | -0.17 | yes | +0.12 | -0.2 |
+| Tucker fitted, 6 | 156 | 0.154 | -6.33 | no | +2.09 | +0.9 |
+| Tucker fitted, 12 | 312 | 0.088 | +1.40 | no | -0.55 | +1.6 |
+| Tucker fitted, 25 | 650 | 0.048 | -0.81 | yes | +0.32 | -0.3 |
+| Tucker fitted, 49 | 1274 | 0.032 | -0.81 | yes | +0.15 | -0.8 |
+| MCP fitted, 16, start 0 | 224 | 0.026 | -1.65 | no | +0.38 | -1.5 |
+| MCP fitted, 16, start 1 | 224 | 0.025 | -1.29 | no | +0.31 | -1.8 |
+| MCP fitted, 16, start 2 | 224 | 0.026 | -0.95 | no | +0.14 | -1.3 |
+| MCP fitted, 32 | 448 | 0.018 | -0.50 | yes | -0.01 | -0.6 |
+| MCP fitted, 64 | 896 | 0.017 | -0.43 | yes | -0.03 | -0.4 |
+
+- The bias has no fixed sign and does not fall steadily with the rank. Its size follows ε: rms of bias/ε = 31 meV over all rows, so 1 meV is typical at ε ≈ 0.03.
+- Fitted SVD 16 and raw Tucker (53, 53) have almost no bias by cancellation: their next ranks miss by -4.4 and +3.2 meV, the mean order of the first is off by 18 standard errors, the sign of the second by 77.
+- SVD 800 passes (-0.43 meV), SVD 1600 does not (-1.57). The production value is partly luck.
+- Fitted MCP 32 has the fewest numbers of all safe rows. Rank 64 is not better; probably the 249 lattice vectors limit it (not tested).
+- The planned rule (smallest rank below the bar) would pick the cancellations. Proposed after seeing the energies: the smallest rank that is below the bar together with every larger rank tested. Fitted MCP 32, fitted Tucker 25, fitted SVD 128, raw Tucker 150, raw SVD 800 (marked: 1600 fails). Raw MCP open.
+- `notebooks/bias.py <group>…` prints this table for any grid; it is also meant for `compare-raw` and `compare-grid`.

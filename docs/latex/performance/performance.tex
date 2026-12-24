@@ -528,6 +528,60 @@ These are rough: one factor $s$ for kernels limited by memory and by arithmetic 
 \paragraph{Reference and error bars on $12^{3}$ (2026-12-23).}
 The accuracy runs read the vertex from an array that holds $g(\kv,\qv,\nu)$ for all grid momenta (\texttt{src/lookup.rs}, $96\,n^{6}$ bytes). The compression then does not affect the step rate, and all vertices are compared at the same number of steps. The uncompressed reference (\texttt{systematics.compare.n12-full}, $128$ chains, $\tau=240$~eV$^{-1}$, $5.1\times10^{10}$ steps in $508$~s) gives $E_{0}=-0.173967\pm0.000030$~eV at $1.01\times10^{8}$ steps/s; the $8192$-component table ran at $5.8\times10^{6}$. It agrees with the earlier $-0.174104\pm0.000081$~eV ($6.3\times10^{9}$ steps, other seed) within $1.6$ standard errors. One such run per vertex resolves a bias of $0.13$~meV at three standard errors ($\sqrt2\cdot0.030=0.042$~meV per difference). The biases quoted in Sec.~\ref{sec:mcp} come from runs of equal but $16$ times shorter length. They are not combined with the new reference, because a bias that shrinks with the run length would cancel only between runs of equal length; SVD at $800$ and MCP at $R=32$ are repeated.
 
+\paragraph{Accuracy on $12^{3}$: all ranks (2026-12-24).}
+All rows ran on \texttt{replica} (\texttt{systematics.compare-replica}), $\tau=240$~eV$^{-1}$, $5.12\times10^{10}$ steps each, read from the array of all grid momenta. The reference is the mean of the uncompressed run there, $-0.174068\pm0.000028$~eV, and the one on VSC-5, $-0.173967\pm0.000030$~eV: $E_{0}=-0.174020\pm0.000021$~eV. The two differ by $2.5$ standard errors ($p\approx0.01$). We take this for chance: in all $32$ runs the error from blocking agrees with the one from independent chains within $7\,\%$, the warmup of $4\times10^{4}$ cycles is at least $6$ times longer than the test asks for, and second minus first half of the runs has an rms of $1.2$ standard errors. Taking $\pm0.05$~meV for the reference instead changes no entry of the column ``bar''.
+
+``Numbers'' is per grid point in the optimised evaluation; $\epsilon$ the relative Frobenius error of the contracted short-range vertex on $12^{3}$ over $\qv\neq0$; ``bar'' whether $\lvert\mathrm{bias}\rvert+2\sigma<1$~meV; $\Delta\langle n\rangle$ and $\Delta\langle s\rangle$ the change of the mean order (reference $50.60\pm0.02$) and of the average sign (reference $0.9557\pm0.0002$). The error of $\Delta\langle n\rangle$ is about $0.03$, that of $\Delta\langle s\rangle$ about $0.0004$.
+\begin{center}
+\begin{tabular}{lrrrrrr}
+vertex & numbers & $\epsilon$ & bias [meV] & bar & $\Delta\langle n\rangle$ & $10^{3}\Delta\langle s\rangle$ \\\hline
+SVD raw, $200$ & $1400$ & $0.208$ & $-7.38\pm0.04$ & no & $+0.98$ & $-6.5$ \\
+SVD raw, $400$ & $2800$ & $0.147$ & $+7.86\pm0.03$ & no & $-3.50$ & $+4.8$ \\
+SVD raw, $800$ & $5600$ & $0.072$ & $-0.43\pm0.03$ & yes & $-0.11$ & $-0.1$ \\
+SVD raw, $1600$ & $11200$ & $0.049$ & $-1.57\pm0.04$ & no & $+0.50$ & $-2.2$ \\
+\hline
+Tucker raw, $(19,19)$ & $494$ & $0.256$ & $+5.59\pm0.03$ & no & $-2.11$ & $-49.1$ \\
+Tucker raw, $(31,31)$ & $806$ & $0.217$ & $-3.41\pm0.03$ & no & $-0.65$ & $-31.7$ \\
+Tucker raw, $(53,53)$ & $1378$ & $0.141$ & $+0.05\pm0.04$ & yes & $-0.12$ & $-29.4$ \\
+Tucker raw, $(75,75)$ & $1950$ & $0.090$ & $+3.21\pm0.04$ & no & $-1.04$ & $-7.3$ \\
+Tucker raw, $(96,96)$ & $2496$ & $0.070$ & $+3.87\pm0.03$ & no & $-0.71$ & $-6.7$ \\
+Tucker raw, $(150,150)$ & $3900$ & $0.051$ & $-0.44\pm0.04$ & yes & $+0.28$ & $-3.3$ \\
+Tucker raw, $(200,200)$ & $5200$ & $0.047$ & $+0.43\pm0.04$ & yes & $-0.01$ & $-2.4$ \\
+\hline
+Tucker raw, $(512,19)$ & $494$ & $0.203$ & $-8.10\pm0.04$ & no & $+2.38$ & $-43.8$ \\
+Tucker raw, $(512,31)$ & $806$ & $0.147$ & $+2.60\pm0.03$ & no & $-0.93$ & $-10.8$ \\
+Tucker raw, $(512,53)$ & $1378$ & $0.095$ & $-3.17\pm0.04$ & no & $+1.32$ & $-24.4$ \\
+Tucker raw, $(512,75)$ & $1950$ & $0.071$ & $+1.01\pm0.04$ & no & $-0.07$ & $-6.2$ \\
+Tucker raw, $(512,96)$ & $2496$ & $0.058$ & $+1.53\pm0.03$ & no & $-0.23$ & $-4.0$ \\
+Tucker raw, $(512,150)$ & $3900$ & $0.046$ & $+0.41\pm0.04$ & yes & $+0.01$ & $-3.4$ \\
+Tucker raw, $(512,200)$ & $5200$ & $0.042$ & $+0.20\pm0.03$ & yes & $-0.02$ & $-2.9$ \\
+\hline
+SVD fitted, $16$ & $160$ & $0.130$ & $-0.11\pm0.04$ & yes & $-0.49$ & $+2.7$ \\
+SVD fitted, $32$ & $320$ & $0.081$ & $-4.38\pm0.04$ & no & $+1.10$ & $-1.8$ \\
+SVD fitted, $64$ & $640$ & $0.044$ & $-1.48\pm0.04$ & no & $+0.35$ & $-1.2$ \\
+SVD fitted, $128$ & $1280$ & $0.028$ & $-0.17\pm0.04$ & yes & $+0.12$ & $-0.2$ \\
+\hline
+Tucker fitted, $6$ & $156$ & $0.154$ & $-6.33\pm0.04$ & no & $+2.09$ & $+0.9$ \\
+Tucker fitted, $12$ & $312$ & $0.088$ & $+1.40\pm0.04$ & no & $-0.55$ & $+1.6$ \\
+Tucker fitted, $25$ & $650$ & $0.048$ & $-0.81\pm0.04$ & yes & $+0.32$ & $-0.3$ \\
+Tucker fitted, $49$ & $1274$ & $0.032$ & $-0.81\pm0.04$ & yes & $+0.15$ & $-0.8$ \\
+\hline
+MCP fitted, $16$, start 0 & $224$ & $0.026$ & $-1.65\pm0.04$ & no & $+0.38$ & $-1.5$ \\
+MCP fitted, $16$, start 1 & $224$ & $0.025$ & $-1.29\pm0.04$ & no & $+0.31$ & $-1.8$ \\
+MCP fitted, $16$, start 2 & $224$ & $0.026$ & $-0.95\pm0.04$ & no & $+0.14$ & $-1.3$ \\
+MCP fitted, $32$ & $448$ & $0.018$ & $-0.50\pm0.04$ & yes & $-0.01$ & $-0.6$ \\
+MCP fitted, $64$ & $896$ & $0.017$ & $-0.43\pm0.03$ & yes & $-0.03$ & $-0.4$ \\
+\end{tabular}
+\end{center}
+Reading:
+(i) \emph{The bias has no fixed sign and does not fall steadily with the rank.} Its size does follow $\epsilon$: over all $31$ rows the rms of $\mathrm{bias}/\epsilon$ is $31$~meV, and between $24$ and $43$~meV in each group. So a vertex with error $\epsilon$ has a typical bias of about $31\,\epsilon$~meV, which is $1$~meV at $\epsilon\approx0.03$. This is an empirical rule for LiF on $12^{3}$, not a bound.
+(ii) \emph{A single small bias proves little.} The fitted SVD at $R=16$ ($-0.11$~meV) and raw Tucker at $(53,53)$ ($+0.05$~meV) are among the best energies, with $\epsilon=0.13$ and $0.14$, for which $4$~meV are typical, and the next ranks up miss by $-4.4$ and $+3.2$~meV. Other observables show that these are cancellations: the mean order of the first is off by $0.49$ ($18$ standard errors), the sign of the second by $0.029$ ($77$ standard errors).
+(iii) \emph{The production table, SVD at $800$, passes}, $-0.43\pm0.04$~meV, but $2.2$~meV are typical at its $\epsilon=0.072$, and the SVD at $1600$ misses the bar with $-1.57\pm0.04$~meV. The value at $800$ is partly luck.
+(iv) \emph{Fitted MCP at $R=32$ needs the fewest numbers of all safe rows}, $448$, with a bias of $-0.50\pm0.04$~meV. $R=64$ gives $-0.43$: rank is no longer the limit there, probably the $249$ lattice vectors of the electron factors are (not tested). At $R=16$ the three starts spread over $0.7$~meV and all miss the bar. All five MCP biases are negative.
+(v) \emph{Low-rank raw Tucker lowers the sign}, by up to $0.05$; the other forms change it by less than $0.007$.
+
+\emph{Proposed ranks.} The rule written down before the runs was the smallest rank below the bar. By (ii) it would pick cancellations. Proposed instead: the smallest rank that is below the bar together with every larger rank tested. This was changed after seeing the energies. It gives fitted MCP $32$, fitted Tucker $25$ ($-0.81\pm0.04$; $49$ has the same bias), fitted SVD $128$ (the largest tested, so nothing above confirms it; $\epsilon=0.028$ does), raw Tucker $150$ for both choices of $r_{e}$. No raw SVD satisfies it; $800$ is kept as the production table and marked. Raw MCP is open until its runs are done. The script is \texttt{notebooks/bias.py}.
+
 \paragraph{Fewer numbers are not a faster sampler.}
 The paper states that the speedup of MCP is proportional to $1/p$, and quotes factors of about $90$ (Si) and $500$ (MoS$_{2}$) for the interpolation of couplings. That is the cost of the coupling alone. In our sampler at $n=120$ MCP at $R=32$ needs $12.5$ times less memory than the SVD at $800$, and the step rate is $25\,\%$ higher (Sec.~\ref{sec:mcp}): most of a step is not the vertex. The vertex took $76\,\%$ of a step before the engine work of Sec.~\ref{sec:cpu-2026-12}, which reduced the number of evaluations per step and their cost and raised the step rate at $n=120$ from $1.88\times10^{6}$ to about $4\times10^{7}$ steps/s with the same rank-$800$ tables, i.e.\ without any change of the compression. The kernel benchmark below separates the two. Which part of a speedup belongs to the compression and which to the implementation can only be told if both evaluations are measured for the same factors.
 
