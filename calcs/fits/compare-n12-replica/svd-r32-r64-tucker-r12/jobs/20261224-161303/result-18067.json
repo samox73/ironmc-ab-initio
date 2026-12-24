@@ -1,0 +1,17 @@
+[
+  {
+    "fit": "svd-r32-seed0",
+    "ok": true,
+    "result": "frobenius 8.1257e-02 on grid 12"
+  },
+  {
+    "fit": "svd-r64-seed0",
+    "ok": true,
+    "result": "frobenius 4.4008e-02 on grid 12"
+  },
+  {
+    "fit": "tucker-r12-seed0",
+    "ok": true,
+    "result": "frobenius 8.7688e-02 on grid 12"
+  }
+]

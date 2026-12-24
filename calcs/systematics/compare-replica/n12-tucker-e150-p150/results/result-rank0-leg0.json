@@ -1,0 +1,24 @@
+{
+  "code": "84cd06859+ironmc-6e4719e6c",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-replica/n12-tucker-e150-p150/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.17446027639892528,
+      "stderr": 0.000030064619143941837
+    },
+    "mean_order": {
+      "mean": 50.87774862225704,
+      "stderr": 0.025602694819546135
+    },
+    "sign": {
+      "mean": 0.9523879973367666,
+      "stderr": 0.00036717194646028624
+    },
+    "steps_done": 51199999992
+  },
+  "steps_done": 51199999992,
+  "steps_per_sec": 21146871.02700018,
+  "wall_secs": 2421.161973638
+}

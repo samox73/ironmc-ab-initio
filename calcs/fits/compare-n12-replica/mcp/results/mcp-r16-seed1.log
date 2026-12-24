@@ -1,0 +1,19 @@
+grid 12, rank 16, seed 1, 249 lattice vectors
+  evaluation 25: squared error 4.8026e-03, 23 s
+  evaluation 50: squared error 2.2002e-03, 43 s
+  evaluation 75: squared error 1.5998e-03, 62 s
+  evaluation 100: squared error 1.3322e-03, 82 s
+  evaluation 125: squared error 1.1481e-03, 101 s
+  evaluation 150: squared error 1.0277e-03, 121 s
+  evaluation 175: squared error 9.4214e-04, 140 s
+  evaluation 200: squared error 8.7681e-04, 160 s
+  evaluation 225: squared error 8.2595e-04, 179 s
+  evaluation 250: squared error 7.8548e-04, 199 s
+  evaluation 275: squared error 7.5137e-04, 219 s
+  evaluation 300: squared error 7.2290e-04, 238 s
+  evaluation 325: squared error 6.9992e-04, 258 s
+  evaluation 350: squared error 6.7701e-04, 277 s
+  evaluation 375: squared error 6.5574e-04, 297 s
+  evaluation 400: squared error 6.3616e-04, 316 s
+frobenius 2.5088e-02 on the fit grid 12
+frobenius 2.5088e-02 on grid 12

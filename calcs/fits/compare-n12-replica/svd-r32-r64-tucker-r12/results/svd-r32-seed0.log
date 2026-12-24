@@ -1,0 +1,16 @@
+svd, grid 12, rank 32, 320 numbers per point, 249 lattice vectors
+  evaluation 0: squared error 4.0175e-02, 2 s
+  evaluation 25: squared error 9.6798e-03, 42 s
+  evaluation 50: squared error 8.4318e-03, 84 s
+  evaluation 75: squared error 7.9285e-03, 125 s
+  evaluation 100: squared error 7.6522e-03, 166 s
+  evaluation 125: squared error 7.4610e-03, 207 s
+  evaluation 150: squared error 7.2866e-03, 249 s
+  evaluation 175: squared error 7.1295e-03, 290 s
+  evaluation 200: squared error 6.9985e-03, 331 s
+  evaluation 225: squared error 6.8916e-03, 372 s
+  evaluation 250: squared error 6.7892e-03, 414 s
+  evaluation 275: squared error 6.7034e-03, 455 s
+  evaluation 300: squared error 6.6200e-03, 496 s
+frobenius 8.1257e-02 on the fit grid 12
+frobenius 8.1257e-02 on grid 12

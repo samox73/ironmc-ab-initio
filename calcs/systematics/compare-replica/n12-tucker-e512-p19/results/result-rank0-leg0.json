@@ -1,0 +1,24 @@
+{
+  "code": "84cd06859+ironmc-6e4719e6c",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-replica/n12-tucker-e512-p19/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.18212104401123883,
+      "stderr": 0.000030241135171942362
+    },
+    "mean_order": {
+      "mean": 52.979926784633044,
+      "stderr": 0.02568390413731788
+    },
+    "sign": {
+      "mean": 0.9118975026838844,
+      "stderr": 0.00035163553640376796
+    },
+    "steps_done": 51199999992
+  },
+  "steps_done": 51199999992,
+  "steps_per_sec": 20681203.580867726,
+  "wall_secs": 2475.677964863
+}

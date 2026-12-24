@@ -1,0 +1,24 @@
+{
+  "code": "84cd06859+ironmc-6e4719e6c",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-replica/n12-fitted-svd-r64/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.17550091262386797,
+      "stderr": 0.000030202627412598136
+    },
+    "mean_order": {
+      "mean": 50.94293803494394,
+      "stderr": 0.024899913839818204
+    },
+    "sign": {
+      "mean": 0.954486622140656,
+      "stderr": 0.0002346505344618381
+    },
+    "steps_done": 51199999992
+  },
+  "steps_done": 51199999992,
+  "steps_per_sec": 21115397.66174606,
+  "wall_secs": 2424.770814748
+}

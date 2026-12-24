@@ -1,0 +1,11 @@
+{
+  "job_id": "18080",
+  "submitted_at": "2026-12-24T16:13:30+01:00",
+  "commit": "84cd068",
+  "dirty": false,
+  "config": "config.yaml",
+  "config_sha256": "636e3c06b6c032b2aa17bf6174d8059268cbf861089c936f2f384fadad950dd3",
+  "body": "ironmc cpu run 12 --svd --lookup --table datasets/LiF/tucker/e31-p31/table-n12-r496-cap31-f32.rmcvtab",
+  "points": null,
+  "after": null
+}

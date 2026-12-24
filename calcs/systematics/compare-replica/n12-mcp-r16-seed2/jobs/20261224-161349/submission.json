@@ -1,0 +1,11 @@
+{
+  "job_id": "18099",
+  "submitted_at": "2026-12-24T16:13:49+01:00",
+  "commit": "84cd068",
+  "dirty": false,
+  "config": "config.yaml",
+  "config_sha256": "392a823731bbf6b8ab7eb17b80f8fbefe3931176664fe73f534c51612ece7325",
+  "body": "ironmc cpu run 12 --lookup --table datasets/LiF/mcp-accuracy-n12-full-f32.rmcvtab --mcp datasets/LiF/mcp-fits/at12-fitn12-s24-r16-seed2.bin",
+  "points": null,
+  "after": "18065"
+}

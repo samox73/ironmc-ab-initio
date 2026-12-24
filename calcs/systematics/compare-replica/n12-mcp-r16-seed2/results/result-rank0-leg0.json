@@ -1,0 +1,24 @@
+{
+  "code": "84cd06859+ironmc-6e4719e6c",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-replica/n12-mcp-r16-seed2/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.17496837012998975,
+      "stderr": 0.000030087717849119887
+    },
+    "mean_order": {
+      "mean": 50.735691887109375,
+      "stderr": 0.024354301682250598
+    },
+    "sign": {
+      "mean": 0.9544176317952597,
+      "stderr": 0.0002888985120981998
+    },
+    "steps_done": 51200000000
+  },
+  "steps_done": 51200000000,
+  "steps_per_sec": 16923400.905428663,
+  "wall_secs": 3025.396626016
+}

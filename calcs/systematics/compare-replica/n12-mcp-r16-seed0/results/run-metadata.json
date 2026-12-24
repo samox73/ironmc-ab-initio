@@ -1,0 +1,15 @@
+{
+  "engine": "cpu-slotmap",
+  "grid": 12,
+  "mcp": {
+    "file": "at12-fitn12-s24-r16-seed0.bin",
+    "rank": 16
+  },
+  "p_ext": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "svd_rank": 8192,
+  "table": "mcp-accuracy-n12-full-f32.rmcvtab"
+}

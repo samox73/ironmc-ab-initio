@@ -1,0 +1,16 @@
+tucker, grid 12, rank 49, 1274 numbers per point, 249 lattice vectors
+  evaluation 0: squared error 4.0298e-02, 6 s
+  evaluation 25: squared error 4.5723e-03, 139 s
+  evaluation 50: squared error 2.4185e-03, 299 s
+  evaluation 75: squared error 1.8557e-03, 458 s
+  evaluation 100: squared error 1.5736e-03, 622 s
+  evaluation 125: squared error 1.4164e-03, 775 s
+  evaluation 150: squared error 1.3137e-03, 912 s
+  evaluation 175: squared error 1.2329e-03, 1048 s
+  evaluation 200: squared error 1.1753e-03, 1189 s
+  evaluation 225: squared error 1.1310e-03, 1321 s
+  evaluation 250: squared error 1.0955e-03, 1455 s
+  evaluation 275: squared error 1.0673e-03, 1588 s
+  evaluation 300: squared error 1.0435e-03, 1721 s
+frobenius 3.2217e-02 on the fit grid 12
+frobenius 3.2217e-02 on grid 12

@@ -1,0 +1,22 @@
+[
+  {
+    "fit": "mcp-r16-seed0",
+    "ok": true,
+    "result": "frobenius 2.6411e-02 on grid 12"
+  },
+  {
+    "fit": "mcp-r16-seed1",
+    "ok": true,
+    "result": "frobenius 2.5088e-02 on grid 12"
+  },
+  {
+    "fit": "mcp-r16-seed2",
+    "ok": true,
+    "result": "frobenius 2.6401e-02 on grid 12"
+  },
+  {
+    "fit": "mcp-r64-seed0",
+    "ok": true,
+    "result": "frobenius 1.6501e-02 on grid 12"
+  }
+]

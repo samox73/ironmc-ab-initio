@@ -1,0 +1,11 @@
+{
+  "job_id": "18066",
+  "submitted_at": "2026-12-24T16:13:03+01:00",
+  "commit": "84cd068",
+  "dirty": false,
+  "config": null,
+  "config_sha256": null,
+  "body": "ironmc fits compare --only [svd-r128-seed0 tucker-r25-seed0]",
+  "points": null,
+  "after": null
+}

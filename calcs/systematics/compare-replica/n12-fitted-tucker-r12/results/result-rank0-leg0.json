@@ -1,0 +1,24 @@
+{
+  "code": "84cd06859+ironmc-6e4719e6c",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-replica/n12-fitted-tucker-r12/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.17262294819584198,
+      "stderr": 0.00002960529935352139
+    },
+    "mean_order": {
+      "mean": 50.0498728506254,
+      "stderr": 0.023692439121082674
+    },
+    "sign": {
+      "mean": 0.9573037498687758,
+      "stderr": 0.0002799815451866549
+    },
+    "steps_done": 51199999992
+  },
+  "steps_done": 51199999992,
+  "steps_per_sec": 21418834.602010414,
+  "wall_secs": 2390.419504299
+}

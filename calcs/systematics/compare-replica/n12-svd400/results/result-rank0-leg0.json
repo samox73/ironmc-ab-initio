@@ -1,0 +1,24 @@
+{
+  "code": "84cd06859+ironmc-6e4719e6c",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-replica/n12-svd400/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.16616028305064096,
+      "stderr": 0.000026155450843205717
+    },
+    "mean_order": {
+      "mean": 47.09447526884539,
+      "stderr": 0.016476555022806177
+    },
+    "sign": {
+      "mean": 0.9605608527247742,
+      "stderr": 0.0002104937768187733
+    },
+    "steps_done": 51199999992
+  },
+  "steps_done": 51199999992,
+  "steps_per_sec": 22317306.609697912,
+  "wall_secs": 2294.183652509
+}

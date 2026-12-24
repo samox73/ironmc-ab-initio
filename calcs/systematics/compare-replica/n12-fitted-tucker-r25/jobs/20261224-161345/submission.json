@@ -1,0 +1,11 @@
+{
+  "job_id": "18095",
+  "submitted_at": "2026-12-24T16:13:46+01:00",
+  "commit": "84cd068",
+  "dirty": false,
+  "config": "config.yaml",
+  "config_sha256": "6c1913d30d468070a76010015431ce2a99c4e97d9d20d426b0cadee1bb0b66b0",
+  "body": "ironmc cpu run 12 --svd --vertex datasets/LiF/shared-fits/tucker-n12-s24-r25-g12.bin --table datasets/LiF/mcp-accuracy-n12-full-f32.rmcvtab",
+  "points": null,
+  "after": "18066"
+}
