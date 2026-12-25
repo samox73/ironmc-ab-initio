@@ -1,0 +1,13 @@
+title: '20³: uncompressed reference, run 3'
+status: open
+question: "More statistics for the reference that all biases on 20³ share."
+run: ironmc cpu run 20 --svd --tucker datasets/LiF/tucker/LiF-tucker-e512-p512.rmctuck --lookup
+slurm:
+  partition: replica-epyc
+  time: 48:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-25T11:00:00+01:00
+closed_at: null
+outcome: null
+notes: []

@@ -1,0 +1,13 @@
+title: '12³: slice-wise SVD, 5 components per slice'
+status: open
+question: "One SVD per orbital pair and displacement (96 slices), all with the same rank; the log has the squared error of the Wannier tensor."
+run: ironmc tables build 12 --slices 5 --out datasets/LiF/table-n12-slice5-f32.rmcvtab
+slurm:
+  partition: replica-xeon
+  time: 04:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-25T11:00:00+01:00
+closed_at: null
+outcome: null
+notes: []

@@ -860,3 +860,11 @@ Goal: compare the four representations of the short-range vertex in accuracy, co
 - Fitted MCP 32 has the fewest numbers of all safe rows. Rank 64 is not better; probably the 249 lattice vectors limit it (not tested).
 - The planned rule (smallest rank below the bar) would pick the cancellations. Candidates, chosen after seeing the energies: the smallest rank that is below the bar together with every larger rank tested. Fitted MCP 32, fitted Tucker 25, fitted SVD 128, raw Tucker 150, raw SVD 800 (marked: 1600 fails). Raw MCP open. Not final: one grid and one momentum cannot rule out a cancellation. The ranks are fixed after the candidates and their neighbours have run on other grids.
 - `notebooks/bias.py <group>…` prints this table for any grid; it is also meant for `compare-raw` and `compare-grid`.
+
+**Z, slice-wise SVD, raw MCP runs repaired, bias on larger grids (2026-12-25).**
+
+- Bias on 12³ / 20³ / 40³ / 60³ / 80³ (`systematics.compare-grid`), errors 0.04 to 0.09 meV: SVD 800 -0.43 / -0.57 / -0.65 / -0.60 / -0.45 meV; fitted MCP 32 -0.50 / -0.12 / -0.77 / -0.09 / -0.60 meV. Both below 1 meV everywhere. The SVD bias does not depend on the grid; the scatter of MCP is larger than its errors, reason open.
+- Quasiparticle weight in fixed-τ runs: sign-weighted share of [3τ/8, 5τ/8] without a phonon arc (framework, branch `feat/mid-time-z`; `z` in the reports, `bare_sum` in `batches.h5`). Holstein test 0.6980 ± 0.0009, exact 0.6977. The dump format is now version 2; version 1 is still read. Not measured in earlier runs.
+- `ironmc tables build --slices <r>`: slice-wise SVD (96 slices, equal rank). Squared tensor error 0.0080 at rank 20 (1920 components); our SVD has 0.0064 with 800 components. After the change the production table on 8³ is byte-identical.
+- 17 raw MCP runs had failed: phonon branches of equal frequency come out rotated on another processor. Fixed in `phonon_modes`: short and long part use the same eigenvectors.
+- New calculations: `systematics.compare-slices` (slice-wise SVD at six ranks and three more references on 12³), 15 more vertices or references in `systematics.compare-grid.n20-*` (candidate ranks and their neighbours), tables in `tables.compare`.

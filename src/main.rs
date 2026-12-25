@@ -10,7 +10,7 @@ use rmc_ab_initio::eph_svd::{DEFAULT_TOL, EphSvd, MAX_RANK};
 use rmc_ab_initio::epw::{Crystal, EpmatWp, EpwData, Wigner};
 use rmc_ab_initio::factors::{
     FactorModel, NativeSvd, NativeTucker, PreTucker, ShortVertex, TuckerFactors,
-    phonon_eigenvectors,
+    phonon_eigenvectors, phonon_modes,
 };
 use rmc_ab_initio::fitted::{FittedTable, SharedFit};
 use rmc_ab_initio::flat::FlatDiagram;
@@ -140,7 +140,10 @@ fn table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     let dataset =
         PathBuf::from(options.remove("--dataset").unwrap_or_else(|| "datasets/LiF".to_string()));
     let grid_n: usize = take(&mut options, "--grid", None)?;
-    let total_rank: usize = take(&mut options, "--total-rank", None)?;
+    // The slice-wise SVD (`EphSvd::compress_slices`) instead of the global budget.
+    let slice_rank: usize = take(&mut options, "--slice-rank", Some(0))?;
+    let default_total = (slice_rank > 0).then_some(1); // not used then
+    let total_rank: usize = take(&mut options, "--total-rank", default_total)?;
     let precision: TablePrecision = take(&mut options, "--precision", Some(TablePrecision::F32))?;
     // Cap per band pair, applied before the global budget. Any value of at least
     // nrr_k (617 for LiF) keeps every singular value.
@@ -187,9 +190,18 @@ fn table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         .map(|v| v.parse().map_err(|e| format!("invalid --shards value '{v}': {e}")))
         .transpose()?;
     let out = options.remove("--out").map_or_else(
-        || dataset.join(VertexTable::cache_filename(grid_n, total_rank, max_rank, precision)),
+        || {
+            dataset.join(if slice_rank > 0 {
+                format!("table-n{grid_n}-slice{slice_rank}-{precision:?}.rmcvtab").to_lowercase()
+            } else {
+                VertexTable::cache_filename(grid_n, total_rank, max_rank, precision)
+            })
+        },
         PathBuf::from,
     );
+    if slice_rank > 0 && shards.is_some() {
+        return Err("--slice-rank builds the whole table: no --shards".into());
+    }
     if let Some(unknown) = options.keys().next() {
         return Err(format!("unknown option {unknown}").into());
     }
@@ -197,7 +209,8 @@ fn table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     let (shard, shards) = match (shard, shards) {
         (None, None) => {
             build_full_table(
-                &dataset, grid_n, total_rank, max_rank, precision, max_bytes, device, &out,
+                &dataset, grid_n, slice_rank, total_rank, max_rank, precision, max_bytes, device,
+                &out,
             )?;
             return Ok(());
         }
@@ -261,6 +274,7 @@ fn table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
 fn build_full_table(
     dataset: &Path,
     grid_n: usize,
+    slice_rank: usize,
     total_rank: usize,
     max_rank: usize,
     precision: TablePrecision,
@@ -270,8 +284,13 @@ fn build_full_table(
 ) -> BoxResult<()> {
     let (epw, crystal, wigner, epmat) = load_vertex_inputs(dataset)?;
     let started = Instant::now();
-    let svd = EphSvd::compress_global(&epmat, DEFAULT_TOL, max_rank, total_rank);
+    let svd = if slice_rank > 0 {
+        EphSvd::compress_slices(&epmat, DEFAULT_TOL, slice_rank)
+    } else {
+        EphSvd::compress_global(&epmat, DEFAULT_TOL, max_rank, total_rank)
+    };
     println!("compression time: {:.3} s", started.elapsed().as_secs_f64());
+    println!("squared relative error of the Wannier tensor: {:.4e}", svd.squared_error(&epmat));
     let bytes = VertexTable::estimated_bytes(grid_n, svd.rank(), epw.nbnd, epw.nmodes, precision);
     println!(
         "table estimate: {:.2} GiB (grid={grid_n}, components={}, precision={precision:?})",
@@ -901,7 +920,7 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         let rank = table.s.len();
         (table, rank)
     };
-    let table = Arc::new(table);
+    let mut table = Arc::new(table);
     let raw_fit = match &mcp_path {
         Some(path) if raw_mcp => Some(RawMcp::load(path)?),
         _ => None,
@@ -946,14 +965,21 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         config.p_ext,
         vertex,
     )?;
-    let base = AbInitioModel::new(table.clone());
     let model: Arc<dyn Model> = if let Some(mcp) = mcp {
-        Arc::new(McpModel::new(base, mcp))
+        Arc::new(McpModel::new(AbInitioModel::new(table.clone()), mcp))
     } else if tucker.is_some() || raw_fit.is_some() || fitted_path.is_some() || native {
         let (epw, started) = (epw?, Instant::now());
         let crystal = Crystal::read(dataset.join("crystal.fmt"))?;
         let wigner = Wigner::read(dataset.join("wigner.fmt"))?;
-        let evec = phonon_eigenvectors(&epw, &crystal, &wigner, &table)?;
+        // The short part is made from these eigenvectors here, so the long part
+        // comes from them too. Only a fitted SVD is stored per branch, in the
+        // basis of the table.
+        let (evec, long) = phonon_modes(&epw, &crystal, &wigner, &table)?;
+        let per_branch = fitted_path.as_ref().is_some_and(FittedTable::is_per_branch);
+        if !per_branch {
+            Arc::make_mut(&mut table).long_ev = long;
+        }
+        let base = AbInitioModel::new(table.clone());
         fn kernel<S: ShortVertex + 'static>(base: AbInitioModel, s: S) -> (Arc<dyn Model>, usize) {
             let bytes = s.bytes();
             (Arc::new(FactorModel::new(base, s)), bytes)
@@ -997,7 +1023,7 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         );
         model
     } else {
-        Arc::new(base)
+        Arc::new(AbInitioModel::new(table.clone()))
     };
     let model = if lookup {
         let started = Instant::now();
@@ -1335,7 +1361,7 @@ fn export_command(mut args: impl Iterator<Item = String>) -> BoxResult<()> {
     let num_bins = config.num_bins;
     let first_fit_bin = rmc_diagmc::first_fit_bin(num_bins, config.max_tau, config.tau_fit);
     let (mut rank, mut leg, mut chain, mut batch) = (vec![], vec![], vec![], vec![]);
-    let (mut count, mut zeroth, mut order_sum) = (vec![], vec![], vec![]);
+    let (mut count, mut zeroth, mut order_sum, mut bare_sum) = (vec![], vec![], vec![], vec![]);
     let (mut phase_sum, mut hist, mut eloc_hist) = (vec![], vec![], vec![]);
     for dump in &dumps {
         let batches = dump.data.batches();
@@ -1360,6 +1386,7 @@ fn export_command(mut args: impl Iterator<Item = String>) -> BoxResult<()> {
             count.push(b.count);
             zeroth.push(b.zeroth);
             order_sum.push(b.order_sum);
+            bare_sum.push(b.bare_sum);
             phase_sum.extend([b.phase_sum.re, b.phase_sum.im]);
             if !b.hist.is_empty() && b.hist.len() != num_bins {
                 return Err(format!(
@@ -1393,6 +1420,9 @@ fn export_command(mut args: impl Iterator<Item = String>) -> BoxResult<()> {
     data.create_dataset("count").with_u64_data(&count);
     data.create_dataset("zeroth").with_u64_data(&zeroth);
     data.create_dataset("order_sum").with_f64_data(&order_sum);
+    // Σ Re(phase)·(phonon-free share of the middle of the diagram); NaN in runs
+    // that did not record it. Z is its sum over that of Re(phase).
+    data.create_dataset("bare_sum").with_f64_data(&bare_sum);
     data.create_dataset("phase_sum").with_f64_data(&phase_sum).with_shape(&[n, 2]);
     data.create_dataset("hist").with_f64_data(&hist).with_shape(&[n, bins, 2]);
     data.create_dataset("eloc_hist").with_f64_data(&eloc_hist).with_shape(&[n, bins, 2]);

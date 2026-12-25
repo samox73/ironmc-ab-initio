@@ -102,6 +102,7 @@ Make targets move what git ignores:
 - `make upload-epw` sends `datasets/LiF/out/*.epmatwp` to the cluster, the one input the table builds need that git does not carry.
 - `make upload-compare` sends the 12³ vertices of `calcs/systematics/compare` (tables and fitted vertices, all gitignored) and the vertex dump that `ironmc fits compare` reads. That command needs a Python environment on the cluster at `$DATA/fit-env` with torch, numpy and numba.
 - `make upload-compare-replica` and `make download-replica` do the same for `replica`.
+- `python3 notebooks/bias.py <group>…` prints the bias of every vertex against the uncompressed one, per grid (groups `systematics.compare*`).
 
 ## The cluster `replica`
 

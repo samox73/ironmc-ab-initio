@@ -8,6 +8,7 @@ use crate::epw::EpmatWp;
 use crate::reconstruct::hermitian_eig;
 use nalgebra::{DMatrix, DVector};
 use num_complex::Complex64;
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{ops::Range, path::Path};
 
@@ -21,6 +22,47 @@ pub const DEFAULT_TOL: f64 = 1e-6;
 /// Production cap on the components of one band pair, applied before the global
 /// budget. A cap of `nrr_k` or more keeps every singular value above the tolerance.
 pub const MAX_RANK: usize = 100;
+
+/// The `max_rank` largest singular values above `tol` times the largest, with
+/// u and u†M/σ, descending. From the eigenvectors of M M†.
+fn leading_components(
+    matrix: &DMatrix<Cf>,
+    tol: f64,
+    max_rank: usize,
+) -> Vec<(f64, Vec<Cf>, Vec<Cf>)> {
+    let nrow = matrix.nrows();
+    let gram = matrix * matrix.adjoint();
+    let mut gram_row_major = Vec::with_capacity(nrow * nrow);
+    for i in 0..nrow {
+        for j in 0..nrow {
+            gram_row_major.push(gram[(i, j)]);
+        }
+    }
+    // Performance: benchmark faer's self-adjoint eigensolver here if
+    // compression becomes a bottleneck; current faer needs a newer MSRV.
+    let (evals, evecs) = hermitian_eig(&gram_row_major, nrow);
+    let mut order: Vec<usize> = (0..nrow).collect();
+    order.sort_by(|&a, &b| evals[b].partial_cmp(&evals[a]).unwrap());
+    let sigma0 = evals[order[0]].max(0.0).sqrt();
+    assert!(sigma0.is_finite(), "e-ph tensor has non-finite singular values");
+    if sigma0 == 0.0 {
+        return vec![];
+    }
+    order.retain(|&i| evals[i].max(0.0).sqrt() / sigma0 > tol);
+    if order.len() > max_rank {
+        log::debug!("SVD capped at {max_rank}; {} singular values exceed {tol:.1e}", order.len());
+    }
+    order.truncate(max_rank);
+    order
+        .into_iter()
+        .map(|i| {
+            let sigma = evals[i].max(0.0).sqrt();
+            let left = DVector::from_column_slice(&evecs[i]);
+            let right = left.adjoint() * matrix / Cf::new(sigma, 0.0);
+            (sigma, left.as_slice().to_vec(), right.as_slice().to_vec())
+        })
+        .collect()
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct EphSvd {
@@ -90,37 +132,10 @@ impl EphSvd {
                     }
                 }
                 let matrix = DMatrix::from_column_slice(nrow, ncol, &data);
-                let gram = &matrix * matrix.adjoint();
-                let mut gram_row_major = Vec::with_capacity(nrow * nrow);
-                for i in 0..nrow {
-                    for j in 0..nrow {
-                        gram_row_major.push(gram[(i, j)]);
-                    }
-                }
-                // Performance: benchmark faer's self-adjoint eigensolver here if
-                // compression becomes a bottleneck; current faer needs a newer MSRV.
-                let (evals, evecs) = hermitian_eig(&gram_row_major, nrow);
-                let mut order: Vec<usize> = (0..nrow).collect();
-                order.sort_by(|&a, &b| evals[b].partial_cmp(&evals[a]).unwrap());
-                let sigma0 = evals[order[0]].max(0.0).sqrt();
-                assert!(sigma0.is_finite(), "e-ph tensor has non-finite singular values");
-                if sigma0 > 0.0 {
-                    order.retain(|&i| evals[i].max(0.0).sqrt() / sigma0 > tol);
-                    if order.len() > max_rank {
-                        log::debug!(
-                            "SVD pair ({n},{m}) capped at {max_rank}; {} singular values exceed {tol:.1e}",
-                            order.len()
-                        );
-                    }
-                    order.truncate(max_rank);
-                    for i in order {
-                        let sigma = evals[i].max(0.0).sqrt();
-                        let left = DVector::from_column_slice(&evecs[i]);
-                        let right = left.adjoint() * &matrix / Cf::new(sigma, 0.0);
-                        s.push(sigma);
-                        u.extend_from_slice(left.as_slice());
-                        v.extend_from_slice(right.as_slice());
-                    }
+                for (sigma, left, right) in leading_components(&matrix, tol, max_rank) {
+                    s.push(sigma);
+                    u.extend(left);
+                    v.extend(right);
                 }
                 pair_offsets.push(s.len());
             }
@@ -138,6 +153,64 @@ impl EphSvd {
             u,
             v,
         }
+    }
+
+    /// The slice-wise SVD of Luo et al. (Phys. Rev. X 14, 021023): one SVD in (R_e, R_p)
+    /// for every orbital pair *and* displacement, `rank` components each. Stored
+    /// like the other decompositions; a component of displacement a has v = 0
+    /// for the others.
+    pub fn compress_slices(epmat: &EpmatWp, tol: f64, rank: usize) -> Self {
+        assert!(tol > 0.0 && tol.is_finite() && rank > 0);
+        let (nb, nm, nrow, nrp) = (epmat.nbnd, epmat.nmodes, epmat.nrr_k, epmat.nrr_g);
+        let slices: Vec<_> = (0..nb * nb * nm)
+            .into_par_iter()
+            .map(|slice| {
+                let (pair, a) = (slice / nm, slice % nm);
+                let matrix =
+                    DMatrix::from_fn(nrow, nrp, |re, rp| epmat.g(re, rp, a, pair / nb, pair % nb));
+                leading_components(&matrix, tol, rank)
+            })
+            .collect();
+        let (mut pair_offsets, mut s, mut u, mut v) = (vec![0], vec![], vec![], vec![]);
+        for pair in slices.chunks_exact(nm) {
+            let mut components: Vec<_> =
+                pair.iter().enumerate().flat_map(|(a, c)| c.iter().map(move |c| (a, c))).collect();
+            // Descending within a pair, like `compress`.
+            components.sort_by(|x, y| y.1.0.total_cmp(&x.1.0));
+            for (a, (sigma, left, right)) in components {
+                s.push(*sigma);
+                u.extend_from_slice(left);
+                for &value in right {
+                    v.extend((0..nm).map(|b| if a == b { value } else { Cf::new(0.0, 0.0) }));
+                }
+            }
+            pair_offsets.push(s.len());
+        }
+        let svd = Self {
+            nbnd: nb,
+            nrr_k: nrow,
+            nmodes: nm,
+            nrr_g: nrp,
+            tol,
+            pair_offsets,
+            total_budget: None,
+            s,
+            u,
+            v,
+        };
+        log::info!(
+            "compress_slices(rank={rank}): {} components, squared relative error {:.3e}",
+            svd.rank(),
+            svd.squared_error(epmat)
+        );
+        svd
+    }
+
+    /// ‖g − ĝ‖²/‖g‖² of the Wannier tensor: the weight of the singular values
+    /// left out (u and v are orthonormal within every matrix decomposed).
+    pub fn squared_error(&self, epmat: &EpmatWp) -> f64 {
+        let total: f64 = epmat.data.iter().map(|z| z.norm_sqr()).sum();
+        1.0 - self.s.iter().map(|s| s * s).sum::<f64>() / total
     }
 
     /// Keep the globally largest singular values while preserving pair-local
@@ -301,6 +374,36 @@ mod tests {
         let svd = EphSvd::compress_global(&epmat, 1e-7, MAX_RANK, 4);
         assert_eq!(svd.pair_ranks(), vec![2]);
         assert!(svd.max_relative_error(&epmat) < 1e-10);
+    }
+
+    #[test]
+    fn slices_are_decomposed_separately() {
+        // Two displacements, each of rank one with its own R_e vector: one
+        // component per slice is exact, one per orbital pair is not.
+        let (nrr_k, nmodes, nrr_g) = (2, 2, 3);
+        let left = [[Cf::new(1.0, 1.0), Cf::new(2.0, 0.0)], [Cf::new(0.0, 1.0), Cf::new(3.0, 0.0)]];
+        let mut data = vec![];
+        for rp in 0..nrr_g {
+            for u in &left {
+                data.extend(u.iter().map(|u| u * Cf::new(1.0 + rp as f64, 0.5)));
+            }
+        }
+        let epmat = EpmatWp { nbnd: 1, nrr_k, nmodes, nrr_g, data };
+        let svd = EphSvd::compress_slices(&epmat, 1e-7, 1);
+        assert_eq!(svd.pair_ranks(), vec![2]);
+        assert!(svd.s[0] >= svd.s[1]);
+        assert!(svd.max_relative_error(&epmat) < 1e-10);
+        assert!(svd.squared_error(&epmat).abs() < 1e-10);
+        let pair = EphSvd::compress(&epmat, 1e-7, 1);
+        let lost: f64 = (0..epmat.data.len())
+            .map(|i| {
+                let (re, a, rp) = (i % nrr_k, i / nrr_k % nmodes, i / nrr_k / nmodes);
+                (pair.reconstruct(re, rp, a, 0, 0) - epmat.g(re, rp, a, 0, 0)).norm_sqr()
+            })
+            .sum();
+        let total: f64 = epmat.data.iter().map(|z| z.norm_sqr()).sum();
+        assert!(lost > 1e-3 * total);
+        assert!((pair.squared_error(&epmat) - lost / total).abs() < 1e-10);
     }
 
     #[test]

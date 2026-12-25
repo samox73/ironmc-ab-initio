@@ -1,0 +1,14 @@
+title: '20³: fitted tucker-r25'
+status: open
+question: "Is a small bias on 12³ a cancellation? Candidate ranks and their neighbours on another grid; 9.6e10 steps."
+run: ironmc cpu run 20 --lookup --svd --fitted datasets/LiF/table-n20-fitted-tucker-r25.rmcfitted
+slurm:
+  partition: replica-epyc
+  time: 48:00:00
+blocked_by:
+- tables.compare.n20-fitted-tucker-r25
+derived_from: null
+opened_at: 2026-12-25T11:00:00+01:00
+closed_at: null
+outcome: null
+notes: []

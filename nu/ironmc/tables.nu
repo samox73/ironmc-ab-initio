@@ -68,6 +68,8 @@ export def build [
     grid: int              # q/k grid size n (table covers n³ points)
     --rank: int = 800      # global SVD budget over all orbital pairs
     --max-rank: int = 100  # cap per orbital pair, applied before the budget
+    --slices: int          # instead of --rank: one SVD per orbital pair and displacement,
+                           # this many components each (96 slices for LiF)
     --dataset: string      # dataset dir, relative to the repo root (default: datasets/LiF)
     --precision: string = "f32"
     --max-gib: int         # override the memory guard (deliberate decision!)
@@ -81,11 +83,17 @@ export def build [
     cd $ROOT
     let base = (out-base $dataset)
     mkdir $base
-    let out = ($out | default ($base | path join (table-name $grid $rank $max_rank $precision)))
+    let name = if $slices == null {
+        table-name $grid $rank $max_rank $precision
+    } else {
+        $"table-n($grid)-slice($slices)-($precision).rmcvtab"
+    }
+    let out = ($out | default ($base | path join $name))
     let max_args = if $max_gib == null { [] } else { [--max-gib $max_gib] }
     let data_args = if $dataset == null { [] } else { [--dataset $dataset] }
+    let rank_args = if $slices == null { [--total-rank $rank --max-rank $max_rank] } else { [--slice-rank $slices] }
     (cargo run --release -p rmc-ab-initio --
-        table --grid $grid --total-rank $rank --max-rank $max_rank --precision $precision
+        table --grid $grid ...$rank_args --precision $precision
         --out $out ...$data_args ...$max_args)
     $out
 }

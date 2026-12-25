@@ -1,0 +1,13 @@
+title: '20³: raw Tucker, rank 150'
+status: open
+question: "Is a small bias on 12³ a cancellation? Candidate ranks and their neighbours on another grid; 9.6e10 steps."
+run: ironmc cpu run 20 --svd --tucker datasets/LiF/tucker/LiF-tucker-e150-p150.rmctuck --lookup
+slurm:
+  partition: replica-epyc
+  time: 48:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-25T11:00:00+01:00
+closed_at: null
+outcome: null
+notes: []

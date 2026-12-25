@@ -246,6 +246,15 @@ impl FittedTable {
         })
     }
 
+    /// Whether `path` holds the SVD form, whose phonon factors are stored per
+    /// branch and not per displacement.
+    pub fn is_per_branch(path: impl AsRef<Path>) -> bool {
+        let mut head = [0; 16];
+        File::open(path).is_ok_and(|f| f.read_exact_at(&mut head, 0).is_ok())
+            && &head[..8] == TABLE_MAGIC
+            && head[8..] == [0; 8]
+    }
+
     pub fn kernel(&self) -> &dyn ShortVertex {
         match self {
             Self::Svd(svd) => svd,

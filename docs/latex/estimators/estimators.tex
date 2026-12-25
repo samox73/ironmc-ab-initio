@@ -187,6 +187,14 @@ and the ground-state value is reached only far from both ends. In the bare-basis
 
 The averaging window must be central. The whole-worldline average $\tau^{-1}\sum_{a}\Delta\tau_{a}$ is biased low by the ends, where the cloud is still building from $c^{\dagger}|0\rangle$. In the dispersionless model $N(t)=\bar N(1-e^{-\omega t})(1-e^{-\omega(\tau-t)})$, so the full average is $\bar N[1-2(1-e^{-\omega\tau})/(\omega\tau)+e^{-\omega\tau}]$: an $O(1/\omega\tau)$ error, about $-11\%$ for LiF at $\tau=240$~eV$^{-1}$. The production estimator averages Eq.~\eqref{eq:slice} over $t\in[\tau/2-w,\tau/2+w]$ (default $w=\tau/8$), which converges as $e^{-\Delta(\tau/2-w)}$ and is certified by $w$-independence. Implementation plan: \texttt{plans/open/nph-estimator.md}.
 
+\paragraph{The quasiparticle weight (implemented 2026-12-25).}
+With $\hat O=\hat P_{0}$, the projector on the state without phonons, Eq.~\eqref{eq:slice} gives $Z=\lvert\langle\Psi_{0}|\mathbf p\rangle\rvert^{2}$. For one electron band this can also be read off $G$: between the ends and $t$ the diagram factorises where no arc crosses, so
+\begin{equation}
+  \frac{\langle s\,\theta_{0}(t)\rangle}{\langle s\rangle}=\frac{G(\mathbf p,t)\,G(\mathbf p,\tau-t)}{G(\mathbf p,\tau)}\;\longrightarrow\;\frac{Z e^{-E_{0}t}\,Z e^{-E_{0}(\tau-t)}}{Z e^{-E_{0}\tau}}=Z ,
+  \label{eq:z-mid}
+\end{equation}
+with $s$ the phase of the diagram and $\theta_{0}(t)=1$ if no arc covers $t$. The code averages $\theta_{0}$ over $t\in[3\tau/8,5\tau/8]$ (\texttt{bare\_fraction} in the framework) and reports the real part as \texttt{z}. It needs no normalisation of $G$ and no diagram of order zero, so it works in runs of fixed $\tau$, where the fit of $G(\tau)$ is not available. Check: for a dispersionless electron with coupling $\gamma$ to phonons of energy $\omega$ the result is $Z=e^{-\gamma^{2}/\omega^{2}}$; at $\gamma=0.6$, $\omega=1$, $\tau=20$ the sampler gives $0.6980\pm0.0009$, exact $0.6977$. Runs from before this date did not record it.
+
 \section{Polaron dispersion, effective mass, and the acoustic-emission threshold}
 \label{sec:dispersion}
 

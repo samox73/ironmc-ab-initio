@@ -1,0 +1,14 @@
+title: '20³: fitted mcp-r64'
+status: open
+question: "Is a small bias on 12³ a cancellation? Candidate ranks and their neighbours on another grid; 9.6e10 steps."
+run: ironmc cpu run 20 --lookup --mcp datasets/LiF/table-n20-mcp-r64-seed0.rmcmcp
+slurm:
+  partition: replica-epyc
+  time: 48:00:00
+blocked_by:
+- tables.compare.n20-mcp-r64-seed0
+derived_from: null
+opened_at: 2026-12-25T11:00:00+01:00
+closed_at: null
+outcome: null
+notes: []

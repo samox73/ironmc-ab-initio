@@ -83,7 +83,8 @@ upload-compare:
 # large grids are made from (`notebooks/tucker.py export`; e512-p512 is uncompressed).
 REPLICA_FILES := $(COMPARE_FILES) out/LiF.epmatwp mcp-accuracy-n12-full-f32.rmcvtab \
                  mcp-accuracy-n12-r800-f32.rmcvtab mcp-accuracy-n8-full-f32.rmcvtab \
-                 mcp-fits/{g,evec,phonon}-n8.bin tucker/LiF-tucker-{e512-p512,e53-p53,e96-p96,e200-p200}.rmctuck
+                 mcp-fits/{g,evec,phonon}-n8.bin tucker/LiF-tucker-{e512-p512,e53-p53,e75-p75,e96-p96,e150-p150,e200-p200}.rmctuck \
+                 shared-fits/svd-n12-s24-r16.npz
 upload-compare-replica:
 	@let files = ("$(REPLICA_FILES)" | split row " ") | each {|p| glob $$"datasets/LiF/($$p)" } | flatten | path relative-to ("datasets/LiF" | path expand)
 	ssh $(REPLICA) test -d $(REPLICA_REPO)/datasets/LiF

@@ -1,0 +1,13 @@
+title: '20³: SVD table, budget 1600 without cap'
+status: open
+question: "The rank above the production one; it misses the bar on 12³."
+run: ironmc tables build 20 --rank 1600 --max-rank 617 --out datasets/LiF/table-n20-r1600-cap617-f32.rmcvtab
+slurm:
+  partition: replica-xeon
+  time: 04:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-25T11:00:00+01:00
+closed_at: null
+outcome: null
+notes: []

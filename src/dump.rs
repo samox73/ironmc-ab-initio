@@ -22,10 +22,12 @@ const CKPT_MAGIC: &[u8; 8] = b"RMCCKPT\0";
 const SLOT_CKPT_MAGIC: &[u8; 8] = b"RMCSCKP\0";
 const BLOCKING_MAGIC: &[u8; 8] = b"RMCBLK2\0";
 const FORMAT_VERSION: u32 = 1;
+/// Version 2 appends `MeasurementData::bare_sums`; version 1 is still read.
+const DUMP_VERSION: u32 = 2;
 
-fn write_header(writer: &mut impl std::io::Write, magic: &[u8; 8]) -> BoxResult<()> {
+fn write_header(writer: &mut impl std::io::Write, magic: &[u8; 8], version: u32) -> BoxResult<()> {
     writer.write_all(magic)?;
-    writer.write_all(&FORMAT_VERSION.to_le_bytes())?;
+    writer.write_all(&version.to_le_bytes())?;
     Ok(())
 }
 
@@ -35,7 +37,7 @@ fn write_header(writer: &mut impl std::io::Write, magic: &[u8; 8]) -> BoxResult<
 /// only resume point.
 fn save_atomic(path: &Path, magic: &[u8; 8], value: &impl Serialize) -> BoxResult<()> {
     let mut bytes = Vec::new();
-    write_header(&mut bytes, magic)?;
+    write_header(&mut bytes, magic, FORMAT_VERSION)?;
     bincode::serialize_into(&mut bytes, value)?;
     save_bytes_atomic(path, &bytes)
 }
@@ -53,6 +55,16 @@ pub fn save_bytes_atomic(path: &Path, bytes: &[u8]) -> BoxResult<()> {
 }
 
 fn check_header(reader: &mut impl std::io::Read, magic: &[u8; 8], what: &str) -> BoxResult<()> {
+    read_header(reader, magic, what, FORMAT_VERSION).map(|_| ())
+}
+
+/// The version of the file, at most `newest`.
+fn read_header(
+    reader: &mut impl std::io::Read,
+    magic: &[u8; 8],
+    what: &str,
+    newest: u32,
+) -> BoxResult<u32> {
     let mut file_magic = [0u8; 8];
     let mut version = [0u8; 4];
     reader.read_exact(&mut file_magic)?;
@@ -61,13 +73,13 @@ fn check_header(reader: &mut impl std::io::Read, magic: &[u8; 8], what: &str) ->
         return Err(format!("not a {what} file (bad magic); regenerate").into());
     }
     let version = u32::from_le_bytes(version);
-    if version != FORMAT_VERSION {
+    if version == 0 || version > newest {
         return Err(format!(
-            "{what} format version {version} is unsupported (expected {FORMAT_VERSION}); regenerate"
+            "{what} format version {version} is unsupported (expected {newest}); regenerate"
         )
         .into());
     }
-    Ok(())
+    Ok(version)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -97,15 +109,24 @@ impl RankDump {
     }
 
     pub fn save(&self, path: impl AsRef<Path>) -> BoxResult<()> {
-        save_atomic(path.as_ref(), DUMP_MAGIC, self)
+        let mut bytes = Vec::new();
+        write_header(&mut bytes, DUMP_MAGIC, DUMP_VERSION)?;
+        bincode::serialize_into(&mut bytes, self)?;
+        bincode::serialize_into(&mut bytes, &self.data.bare_sums())?;
+        save_bytes_atomic(path.as_ref(), &bytes)
     }
 
     pub fn load(path: impl AsRef<Path>) -> BoxResult<Self> {
         let file = std::fs::File::open(&path)
             .map_err(|e| format!("cannot open dump '{}': {e}", path.as_ref().display()))?;
         let mut reader = std::io::BufReader::new(file);
-        check_header(&mut reader, DUMP_MAGIC, "RankDump")?;
-        Ok(bincode::deserialize_from(&mut reader)?)
+        let version = read_header(&mut reader, DUMP_MAGIC, "RankDump", DUMP_VERSION)?;
+        let mut dump: Self = bincode::deserialize_from(&mut reader)?;
+        if version >= 2 {
+            let sums: Vec<f64> = bincode::deserialize_from(&mut reader)?;
+            dump.data.set_bare_sums(&sums)?;
+        }
+        Ok(dump)
     }
 }
 

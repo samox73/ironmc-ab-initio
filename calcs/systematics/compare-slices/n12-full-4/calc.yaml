@@ -1,0 +1,13 @@
+title: '12³: uncompressed reference, run 4'
+status: open
+question: "The two references so far differ by 2.5 standard errors and every bias on 12³ depends on them; 5.12e10 steps each, also gives Z."
+run: ironmc cpu run 12 --svd --lookup --table datasets/LiF/mcp-accuracy-n12-full-f32.rmcvtab
+slurm:
+  partition: replica-epyc
+  time: 04:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-25T11:00:00+01:00
+closed_at: null
+outcome: null
+notes: []

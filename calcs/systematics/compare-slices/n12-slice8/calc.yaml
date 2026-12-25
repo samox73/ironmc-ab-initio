@@ -1,0 +1,14 @@
+title: '12³: slice-wise SVD, rank 8'
+status: open
+question: "Bias of E₀ of the slice-wise SVD; the ranks have about the tensor error of Tucker 19, 31, 53, 75, 96, 150."
+run: ironmc cpu run 12 --svd --lookup --table datasets/LiF/table-n12-slice8-f32.rmcvtab
+slurm:
+  partition: replica-epyc
+  time: 04:00:00
+blocked_by:
+- tables.compare.n12-slice8
+derived_from: null
+opened_at: 2026-12-25T11:00:00+01:00
+closed_at: null
+outcome: null
+notes: []

@@ -582,6 +582,44 @@ Reading:
 
 \emph{Candidate ranks, not a choice yet.} All of this is one grid, one momentum and one material, so it cannot show that a passing rank is not a cancellation as well. The ranks are fixed only after the candidates and their neighbours have run on other grids. The rule written down before the runs was the smallest rank below the bar. By (ii) it would pick cancellations. Candidates instead: the smallest rank that is below the bar together with every larger rank tested. This was changed after seeing the energies. It gives fitted MCP $32$, fitted Tucker $25$ ($-0.81\pm0.04$; $49$ has the same bias), fitted SVD $128$ (the largest tested, so nothing above confirms it; $\epsilon=0.028$ does), raw Tucker $150$ for both choices of $r_{e}$. No raw SVD satisfies it; $800$ is kept as the production table and marked. Raw MCP is open until its runs are done. The script is \texttt{notebooks/bias.py}.
 
+\paragraph{Two kinds of truncated SVD (2026-12-25).}
+Our tables decompose the matrix $\mathbf R_{e}\times(\mathbf R_{p},a)$ of every orbital pair, $16$ matrices, with all six displacements $a$ together, and keep the largest singular values of all pairs at once (at most $100$ per pair). The slice-wise SVD (Luo et al., Phys.\ Rev.\ X \textbf{14}, 021023) decomposes $\mathbf R_{e}\times\mathbf R_{p}$ for every orbital pair and displacement, $96$ matrices, with the same rank for each. Squared relative error of the Wannier tensor: ours at $800$ components $0.0064$; slice-wise at rank $20$, which is $1920$ components, $0.0080$. So our form is the more compact one: displacements share the electron vectors, and strong pairs get more components than weak ones. Both can be built now (\texttt{ironmc tables build --slices}); the slice-wise form is stored as a table whose phonon vectors vanish for all displacements but one, so it uses the same kernel.
+
+\paragraph{Bias against the grid (2026-12-25).}
+\texttt{systematics.compare-grid}, $9.6\times10^{10}$ steps per run, one uncompressed reference per grid (Tucker form at full rank).
+\begin{center}
+\begin{tabular}{rrrr}
+$n$ & $E_{0}$ uncompressed [meV] & SVD $800$, bias [meV] & fitted MCP $32$, bias [meV] \\\hline
+$12$ & $-174.020\pm0.021$ & $-0.43\pm0.03$ & $-0.50\pm0.04$ \\
+$20$ & $-250.475\pm0.042$ & $-0.57\pm0.06$ & $-0.12\pm0.06$ \\
+$40$ & $-324.777\pm0.055$ & $-0.65\pm0.08$ & $-0.77\pm0.08$ \\
+$60$ & $-351.096\pm0.060$ & $-0.60\pm0.08$ & $-0.09\pm0.08$ \\
+$80$ & $-364.454\pm0.062$ & $-0.45\pm0.09$ & $-0.60\pm0.09$ \\
+\end{tabular}
+\end{center}
+Both stay below the bar on every grid, while $E_{0}$ itself doubles. The bias of the SVD is the same on all grids within errors. The bias of MCP changes between $-0.1$ and $-0.8$~meV, more than the statistical errors allow; why is open. The SVD lowers the mean order by $0.4$ to $0.5$ on every grid above $12^{3}$, MCP does not change it beyond $3$ standard errors.
+
+\paragraph{Kernels on one node of \texttt{replica} (2026-12-24).}
+\texttt{perf.kernels-spoodie05}: random momenta, tables of the size of $n=120$ with random entries, $2\times20$ cores, $40$ threads.
+\begin{center}
+\begin{tabular}{lrrr}
+kernel & GiB & $10^{6}$ evaluations/s, $1$ thread & $40$ threads \\\hline
+SVD $800$ & $72.1$ & $0.60$ & $7.1$ \\
+SVD $800$, native & $73.0$ & $0.14$ & $2.3$ \\
+MCP $32$ & $5.8$ & $1.46$ & $39.7$ \\
+MCP $32$, native & $6.7$ & $0.58$ & $7.7$ \\
+shared SVD $128$ & $16.5$ & $1.14$ & $15.8$ \\
+Tucker $25$ & $9.3$ & $0.66$ & $13.7$ \\
+Tucker $96$ & $33.1$ & $0.32$ & $4.7$ \\
+Tucker $96$, native & $4.6$ & $0.0016$ & $0.047$ \\
+uncompressed ($r_{p}=512$) & $172.3$ & $0.069$ & $0.99$ \\
+uncompressed, native lattice sum & $1.3$ & $2.2\times10^{-5}$ & $7.1\times10^{-4}$ \\
+\end{tabular}
+\end{center}
+
+\paragraph{Mode basis at degenerate phonons (fixed 2026-12-25).}
+All $17$ runs with raw MCP stopped at the start on \texttt{replica}. Phonon branches of equal frequency are fixed only up to a rotation, and the eigensolver picks another one on another processor. Those kernels compute the phonon eigenvectors at the start of a run and took the long-range vertex from the table, which was built on the laptop; the check that both are in one basis failed. Now both come from the same eigenvectors, and only what a rotation cannot change is compared with the table. Runs with tables stored per branch are not affected.
+
 \paragraph{Fewer numbers are not a faster sampler.}
 The paper states that the speedup of MCP is proportional to $1/p$, and quotes factors of about $90$ (Si) and $500$ (MoS$_{2}$) for the interpolation of couplings. That is the cost of the coupling alone. In our sampler at $n=120$ MCP at $R=32$ needs $12.5$ times less memory than the SVD at $800$, and the step rate is $25\,\%$ higher (Sec.~\ref{sec:mcp}): most of a step is not the vertex. The vertex took $76\,\%$ of a step before the engine work of Sec.~\ref{sec:cpu-2026-12}, which reduced the number of evaluations per step and their cost and raised the step rate at $n=120$ from $1.88\times10^{6}$ to about $4\times10^{7}$ steps/s with the same rank-$800$ tables, i.e.\ without any change of the compression. The kernel benchmark below separates the two. Which part of a speedup belongs to the compression and which to the implementation can only be told if both evaluations are measured for the same factors.
 

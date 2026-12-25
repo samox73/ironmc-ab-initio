@@ -1,0 +1,13 @@
+title: '20³: table of the fit mcp-r64'
+status: open
+question: "Prints the error against the direct Wannier vertex; the fit was made on 12³."
+run: ironmc tables mcp 20 --fit calcs/fits/compare-n12-replica/mcp/results/mcp-r64-seed0.npz --out datasets/LiF/table-n20-mcp-r64-seed0.rmcmcp
+slurm:
+  partition: replica-xeon
+  time: 24:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-25T11:00:00+01:00
+closed_at: null
+outcome: null
+notes: []
