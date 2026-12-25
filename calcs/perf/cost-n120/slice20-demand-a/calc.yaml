@@ -1,0 +1,15 @@
+title: 'Step rate at 120³: slice-wise SVD 20, without tables, run a'
+status: open
+question: "Steps per second and memory on spoodie05, 40 chains. Only the rate counts; the run is too short for an energy."
+run: ironmc cpu run 120 --svd --table datasets/LiF/table-n120-slice20-f32.rmcvtab --on-demand --slices 20
+slurm:
+  partition: spoodie05
+  time: 24:00:00
+blocked_by:
+- tables.replica.n120-slice20
+- perf.kernels-tables
+derived_from: null
+opened_at: 2026-12-25T11:00:00+01:00
+closed_at: null
+outcome: null
+notes: []

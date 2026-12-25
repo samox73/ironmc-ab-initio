@@ -45,6 +45,10 @@ export def run [
     --native                      # evaluate the factors as they are, eigenvectors applied per
                                   # evaluation: those of --tucker or the table's SVD (needs --svd),
                                   # or those of a raw MCP fit (--mcp *.rmcraw)
+    --on-demand                   # the same factors as --native without tables: the Fourier sums
+                                  # over the lattice vectors are done again for every evaluation
+    --slices: int                 # with --native or --on-demand on a table of `tables build
+                                  # --slices`: its rank per slice
     --p-ext: list<float>          # external momentum in fractional coords, e.g. [0.5 0.0 0.5] = X;
                                   # must be a grid point. Overrides the config's p_ext and becomes
                                   # part of the run's config — resubmit legs with the same value
@@ -74,8 +78,8 @@ export def run [
     } else {
         $data_root | path join $out_dir
     }
-    if ($vertex != null or $tucker != null or $fitted != null or ($native and $mcp == null)) and not $svd {
-        error make {msg: "--vertex, --tucker, --fitted and --native replace the short-range vertex of the table: pass --svd with them"}
+    if ($vertex != null or $tucker != null or $fitted != null or (($native or $on_demand) and $mcp == null)) and not $svd {
+        error make {msg: "--vertex, --tucker, --fitted, --native and --on-demand replace the short-range vertex of the table: pass --svd with them"}
     }
     if $svd and $mcp != null {
         error make {msg: "--svd and --mcp exclude each other"}
@@ -101,6 +105,8 @@ export def run [
         | append (if $tucker != null { [--tucker ($data_root | path join $tucker)] } else { [] })
         | append (if $fitted != null { [--fitted ($data_root | path join $fitted)] } else { [] })
         | append (if $native { [--native "true"] } else { [] })
+        | append (if $on_demand { [--on-demand "true"] } else { [] })
+        | append (if $slices != null { [--slices $slices] } else { [] })
         | append [--dataset ($data_root | path join datasets LiF)])
     (cargo run --release -p rmc-ab-initio --
         run-cpu --table $table --config $config_path --rank $rank

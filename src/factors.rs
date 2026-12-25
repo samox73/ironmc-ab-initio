@@ -34,7 +34,7 @@ use std::ops::Range;
 use std::path::Path;
 
 type Cf = Complex64;
-type C32 = Complex<f32>;
+pub(crate) type C32 = Complex<f32>;
 
 /// One way to evaluate g_S. Momenta are flat grid indices, `kp` that of k+q;
 /// `base` supplies the eigenvectors of the conduction band.
@@ -182,25 +182,10 @@ pub struct NativeTucker {
 
 impl ShortVertex for NativeTucker {
     fn short(&self, base: &VertexTable, k: usize, kp: usize, q: usize, nu: usize) -> Cf {
-        let (nb, nm, re, rp) = (base.nbnd, base.nmodes, self.rank_e, self.rank_p);
-        let (bra, ket) = (base.cbm(kp), base.cbm(k));
-        let (u, e) = (row(&self.u, k, re), row(&self.evec, q * nm + nu, nm));
-        let mut out = Cf::new(0.0, 0.0);
-        for (a, e) in e.iter().enumerate() {
-            let v = row(&self.v, q * (nm / 3) + a / 3, rp);
-            let mut cart = Cf::new(0.0, 0.0);
-            for (n, bra) in bra.iter().enumerate() {
-                for (m, ket) in ket.iter().enumerate() {
-                    let block = row(&self.core, (a * nb + n) * nb + m, re * rp);
-                    let sum: Cf = (u.iter().zip(block.chunks_exact(rp)))
-                        .map(|(&u, c)| f64c(u) * dot_f32(c, v))
-                        .sum();
-                    cart += bra.conj() * ket * sum;
-                }
-            }
-            out += e * cart;
-        }
-        out * RY_TO_EV
+        let nm = base.nmodes;
+        let (u, v) = (row(&self.u, k, self.rank_e), row(&self.v, q, nm / 3 * self.rank_p));
+        let e = row(&self.evec, q * nm + nu, nm);
+        contract_tucker(&self.core, u, v, e, base.cbm(kp), base.cbm(k))
     }
     fn bytes(&self) -> usize {
         size_of_val(&self.core[..])
@@ -208,6 +193,34 @@ impl ShortVertex for NativeTucker {
             + size_of_val(&self.v[..])
             + size_of_val(&self.evec[..])
     }
+}
+
+/// The sum of [`NativeTucker`] for given u `[α]` and v `[atom][β]`.
+pub(crate) fn contract_tucker(
+    core: &[C32],
+    u: &[C32],
+    v: &[C32],
+    e: &[Cf],
+    bra: &[Cf],
+    ket: &[Cf],
+) -> Cf {
+    let (nb, re, rp) = (bra.len(), u.len(), v.len() / (e.len() / 3));
+    let mut out = Cf::new(0.0, 0.0);
+    for (a, e) in e.iter().enumerate() {
+        let v = row(v, a / 3, rp);
+        let mut cart = Cf::new(0.0, 0.0);
+        for (n, bra) in bra.iter().enumerate() {
+            for (m, ket) in ket.iter().enumerate() {
+                let block = row(core, (a * nb + n) * nb + m, re * rp);
+                let sum: Cf = (u.iter().zip(block.chunks_exact(rp)))
+                    .map(|(&u, c)| f64c(u) * dot_f32(c, v))
+                    .sum();
+                cart += bra.conj() * ket * sum;
+            }
+        }
+        out += e * cart;
+    }
+    out * RY_TO_EV
 }
 
 /// Tucker with the core contracted once per electron momentum:
@@ -283,12 +296,15 @@ pub struct NativeMcp {
 
 impl ShortVertex for NativeMcp {
     fn short(&self, base: &VertexTable, k: usize, kp: usize, q: usize, nu: usize) -> Cf {
-        #[cfg(target_arch = "x86_64")]
-        if std::arch::is_x86_feature_detected!("avx2") {
-            // SAFETY: AVX2 was detected on this CPU.
-            return unsafe { self.short_avx2(base, k, kp, q, nu) };
-        }
-        self.short_loop(base, k, kp, q, nu)
+        let (nm, width) = (base.nmodes, self.rank * base.nbnd * 2);
+        let electron = |k| row(&self.electron, k, width);
+        let phonon = |q| row(&self.phonon, q, self.rank * nm);
+        Self::contract(
+            [electron(k), electron(kp)],
+            [phonon(q), phonon(base.neg(q))],
+            [base.cbm(k), base.cbm(kp)],
+            row(&self.evec, q * nm + nu, nm),
+        )
     }
     fn bytes(&self) -> usize {
         size_of_val(&self.electron[..])
@@ -298,16 +314,42 @@ impl ShortVertex for NativeMcp {
 }
 
 impl NativeMcp {
-    /// [`Self::short_loop`] compiled for AVX2.
+    /// The sum over components for given factors: electron `[γ][i]` pairs and
+    /// band eigenvectors at k and k', phonon `[γ][a]` at q and −q.
+    pub(crate) fn contract(
+        electron: [&[C32]; 2],
+        phonon: [&[C32]; 2],
+        bands: [&[Cf]; 2],
+        e: &[Cf],
+    ) -> Cf {
+        #[cfg(target_arch = "x86_64")]
+        if std::arch::is_x86_feature_detected!("avx2") {
+            // SAFETY: AVX2 was detected on this CPU.
+            return unsafe { Self::contract_avx2(electron, phonon, bands, e) };
+        }
+        Self::contract_loop(electron, phonon, bands, e)
+    }
+
+    /// [`Self::contract_loop`] compiled for AVX2.
     #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2")]
-    fn short_avx2(&self, base: &VertexTable, k: usize, kp: usize, q: usize, nu: usize) -> Cf {
-        self.short_loop(base, k, kp, q, nu)
+    fn contract_avx2(
+        electron: [&[C32]; 2],
+        phonon: [&[C32]; 2],
+        bands: [&[Cf]; 2],
+        e: &[Cf],
+    ) -> Cf {
+        Self::contract_loop(electron, phonon, bands, e)
     }
 
     #[inline(always)]
-    fn short_loop(&self, base: &VertexTable, k: usize, kp: usize, q: usize, nu: usize) -> Cf {
-        let (nb, nm, zero) = (base.nbnd, base.nmodes, Cf::new(0.0, 0.0));
+    fn contract_loop(
+        [f_k, f_kp]: [&[C32]; 2],
+        [b_q, b_mq]: [&[C32]; 2],
+        [u_k, u_kp]: [&[Cf]; 2],
+        e: &[Cf],
+    ) -> Cf {
+        let (nb, nm, zero) = (u_k.len(), e.len(), Cf::new(0.0, 0.0));
         // (Σ_i U_i A_γi, Σ_i U_i C_γi) at one electron momentum.
         let electron = |u: &[Cf], factors: &[C32]| {
             let (mut a, mut c) = (zero, zero);
@@ -317,16 +359,14 @@ impl NativeMcp {
             }
             (a, c)
         };
-        let width = self.rank * nb * 2;
-        let at_k = row(&self.electron, k, width).chunks_exact(nb * 2);
-        let at_kp = row(&self.electron, kp, width).chunks_exact(nb * 2);
-        let at_q = row(&self.phonon, q, self.rank * nm).chunks_exact(nm);
-        let at_mq = row(&self.phonon, base.neg(q), self.rank * nm).chunks_exact(nm);
-        let e = row(&self.evec, q * nm + nu, nm);
+        let at_k = f_k.chunks_exact(nb * 2);
+        let at_kp = f_kp.chunks_exact(nb * 2);
+        let at_q = b_q.chunks_exact(nm);
+        let at_mq = b_mq.chunks_exact(nm);
         let mut out = zero;
         for (((f_k, f_kp), b_q), b_mq) in at_k.zip(at_kp).zip(at_q).zip(at_mq) {
-            let (a, c) = electron(base.cbm(k), f_k);
-            let (a_kp, c_kp) = electron(base.cbm(kp), f_kp);
+            let (a, c) = electron(u_k, f_k);
+            let (a_kp, c_kp) = electron(u_kp, f_kp);
             let (mut b, mut bt) = (zero, zero);
             for ((e, &b_q), &b_mq) in e.iter().zip(b_q).zip(b_mq) {
                 b += e * f64c(b_q);
@@ -650,12 +690,12 @@ fn fourier(base: &VertexTable, grid: &WsGrid, coef: &Split) -> Vec<C32> {
 }
 
 /// 1/d for a Wigner-Seitz degeneracy; d = 0 means the vector does not contribute.
-fn inverse(degeneracy: i32) -> f64 {
+pub(crate) fn inverse(degeneracy: i32) -> f64 {
     if degeneracy > 0 { 1.0 / degeneracy as f64 } else { 0.0 }
 }
 
 #[inline(always)]
-fn row<T>(values: &[T], index: usize, width: usize) -> &[T] {
+pub(crate) fn row<T>(values: &[T], index: usize, width: usize) -> &[T] {
     &values[index * width..][..width]
 }
 
@@ -664,13 +704,14 @@ fn f64c(z: C32) -> Cf {
     Cf::new(z.re as f64, z.im as f64)
 }
 
-fn f32c(z: Cf) -> C32 {
+pub(crate) fn f32c(z: Cf) -> C32 {
     Complex::new(z.re as f32, z.im as f32)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::on_demand::{OnDemandMcp, OnDemandSvd, OnDemandTucker};
     use crate::vertex_table::{DEFAULT_PHFREQ_CUTOFF_EV, Tab};
     use rand::{RngExt, SeedableRng};
 
@@ -778,6 +819,11 @@ mod tests {
         // Every singular value kept: the same vertex.
         let svd = EphSvd::compress(&epmat, 1e-13, NRE);
         s.assert_is(&NativeSvd::build(&svd, &s.wigner, &s.base, s.evec.clone()), direct);
+        s.assert_is(&OnDemandSvd::build(&svd, &s.wigner, s.evec.clone()), direct);
+        let slices = EphSvd::compress_slices(&epmat, 1e-13, NRE);
+        let kernel = OnDemandSvd::build(&slices, &s.wigner, s.evec.clone());
+        assert!(kernel.components.iter().all(|(.., displacements)| displacements.len() == 1));
+        s.assert_is(&kernel, direct);
     }
 
     #[test]
@@ -809,6 +855,7 @@ mod tests {
         let direct = |k, q, nu| s.direct(&epmat, k, q, nu);
         s.assert_is(&NativeTucker::build(&t, &s.wigner, &s.base, s.evec.clone()), direct);
         s.assert_is(&PreTucker::build(&t, &s.wigner, &s.base, s.evec.clone()), direct);
+        s.assert_is(&OnDemandTucker::build(&t, &s.wigner, &s.base, s.evec.clone()), direct);
     }
 
     #[test]
@@ -924,6 +971,7 @@ mod tests {
         };
         let fit = RawMcp { electron, nmodes: NM, beta: beta.clone() };
         s.assert_is(&fit.native(&s.base, s.evec.clone()), direct);
+        s.assert_is(&OnDemandMcp::build(&fit, s.evec.clone()), direct);
         s.assert_is(&fit.table(&s.base, &s.evec), direct);
     }
 }

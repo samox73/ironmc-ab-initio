@@ -12,6 +12,9 @@
 //! Kernels, with LiF's 4 orbitals and 6 branches:
 //!   svd:<budget>  svd-native:<budget>  tucker:<r_p>  tucker-native:<r_e>:<r_p>
 //!   mcp:<rank>    mcp-native:<rank>    shared:<rank>
+//!   svd-demand:<budget>  slice-demand:<rank per slice>  tucker-demand:<r_e>:<r_p>
+//!   mcp-demand:<rank>   the Fourier sums in every evaluation, no tables; the size
+//!     is that of the factors, per grid point it means nothing
 //!   wannier-native   the uncompressed lattice sum (reads datasets/LiF/wigner.fmt)
 //! `tucker:512` is the uncompressed vertex, precontracted. SECONDS=<s> sets the
 //! time per measurement (default 3).
@@ -27,6 +30,7 @@ use rmc_ab_initio::eph_svd::{DEFAULT_TOL, EphSvd, MAX_RANK};
 use rmc_ab_initio::epw::{Crystal, EpmatWp, EpwData, Wigner};
 use rmc_ab_initio::factors::*;
 use rmc_ab_initio::mcp::McpTable;
+use rmc_ab_initio::on_demand::*;
 use rmc_ab_initio::vertex_table::{DEFAULT_PHFREQ_CUTOFF_EV, Tab, VertexTable};
 use std::hint::black_box;
 use std::path::PathBuf;
@@ -180,6 +184,52 @@ fn time_command(args: &[String]) -> Result<()> {
             ("shared", &[rank]) => {
                 let (w, v) = (random(nk * NB * rank), random(nk * NM * rank));
                 run(&base(grid, 0), &SharedSvd { rank, w, v });
+            }
+            ("svd-demand" | "slice-demand", &[r]) => {
+                let (wigner, slices) = (Wigner::read(lif("wigner.fmt"))?, NB * NB * NM);
+                let components: Vec<_> = if parts[0] == "svd-demand" {
+                    let pair = |g| g * NB * NB / r;
+                    (0..r).map(|g| (pair(g) / NB, pair(g) % NB, (0..NM).collect())).collect()
+                } else {
+                    let slice = |g: usize| (g / r / NM / NB, g / r / NM % NB, vec![g / r % NM]);
+                    (0..slices * r).map(slice).collect()
+                };
+                let terms: usize = components.iter().map(|c: &(_, _, Vec<_>)| c.2.len()).sum();
+                let kernel = OnDemandSvd {
+                    u: random(components.len() * wigner.k.nr()),
+                    v: random(terms * wigner.g.nr()),
+                    electron: Lattice::new(wigner.k.irvec.clone()),
+                    phonon: Lattice::new(wigner.g.irvec.clone()),
+                    components,
+                    evec: evec(),
+                };
+                run(&base(grid, 0), &kernel);
+            }
+            ("tucker-demand", &[rank_e, rank_p]) => {
+                let wigner = Wigner::read(lif("wigner.fmt"))?;
+                let kernel = OnDemandTucker {
+                    rank_e,
+                    rank_p,
+                    core: random(rank_e * rank_p * NM * NB * NB),
+                    a: random(rank_e * wigner.k.nr()),
+                    b: random(NM / 3 * rank_p * wigner.g.nr()),
+                    electron: Lattice::new(wigner.k.irvec.clone()),
+                    phonon: Lattice::new(wigner.g.irvec.clone()),
+                    evec: evec(),
+                };
+                run(&base(grid, 0), &kernel);
+            }
+            ("mcp-demand", &[rank]) => {
+                // `mcp_raw.py` uses as many vectors as the electron grid has.
+                let vectors = Wigner::read(lif("wigner.fmt"))?.k.irvec;
+                let kernel = OnDemandMcp {
+                    rank,
+                    electron: random(rank * NB * 2 * vectors.len()),
+                    phonon: random(rank * NM * vectors.len()),
+                    lattice: Lattice::new(vectors),
+                    evec: evec(),
+                };
+                run(&base(grid, 0), &kernel);
             }
             ("wannier-native", &[]) => {
                 let wigner = Wigner::read(lif("wigner.fmt"))?;

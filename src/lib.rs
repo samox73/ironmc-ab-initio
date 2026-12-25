@@ -21,6 +21,7 @@ pub mod lookup;
 pub mod mcp;
 pub mod model;
 pub mod model_abinitio;
+pub mod on_demand;
 pub mod reconstruct;
 pub mod run;
 pub mod updates;

@@ -1,0 +1,14 @@
+title: '120³: raw Tucker, rank 150'
+status: open
+question: "E₀ and Z at 120³ for the uncompressed vertex and the compressed ones; 9.6e10 steps."
+run: ironmc cpu run 120 --svd --tucker datasets/LiF/tucker/LiF-tucker-e150-p150.rmctuck
+slurm:
+  partition: replica-epyc
+  time: 48:00:00
+blocked_by:
+- tables.replica.n120-svd800
+derived_from: null
+opened_at: 2026-12-25T11:00:00+01:00
+closed_at: null
+outcome: null
+notes: []

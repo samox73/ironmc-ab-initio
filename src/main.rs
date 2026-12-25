@@ -19,6 +19,7 @@ use rmc_ab_initio::lookup::LookupModel;
 use rmc_ab_initio::mcp::{BuildInputs, McpModel, McpTable, RawMcp, SmoothFit};
 use rmc_ab_initio::model::{ReducedModel, regular_grid};
 use rmc_ab_initio::model_abinitio::AbInitioModel;
+use rmc_ab_initio::on_demand::{OnDemandMcp, OnDemandSvd, OnDemandTucker};
 use rmc_ab_initio::reconstruct::GammaModel;
 use rmc_ab_initio::run::run_and_write;
 use rmc_ab_initio::vertex_table::{
@@ -892,7 +893,12 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     let vertex_path = options.remove("--vertex").map(PathBuf::from);
     let tucker_path = options.remove("--tucker").map(PathBuf::from);
     let fitted_path = options.remove("--fitted").map(PathBuf::from);
-    let native: bool = take(&mut options, "--native", Some(false))?;
+    // Fourier sums at every evaluation instead of tables (`on_demand.rs`): of the
+    // same raw factors as --native, so the same option rules.
+    let on_demand: bool = take(&mut options, "--on-demand", Some(false))?;
+    let native = take(&mut options, "--native", Some(false))? || on_demand;
+    // --native of a slice-wise SVD table: its rank per slice.
+    let slices: usize = take(&mut options, "--slices", Some(0))?;
     let dataset: PathBuf = take(&mut options, "--dataset", Some("datasets/LiF".into()))?;
     let other_vertices = [&vertex_path, &mcp_path, &tucker_path, &fitted_path];
     let other_vertices = other_vertices.into_iter().flatten().count();
@@ -952,7 +958,9 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     if let Some(path) = &vertex_path {
         vertex.insert("vertex".into(), serde_json::json!(name(path)));
     }
-    if native {
+    if on_demand {
+        vertex.insert("on_demand".into(), true.into());
+    } else if native {
         vertex.insert("native".into(), true.into());
     }
     write_run_metadata(
@@ -985,6 +993,10 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
             (Arc::new(FactorModel::new(base, s)), bytes)
         }
         let (model, bytes) = match (tucker, raw_fit, &fitted_path) {
+            (Some(t), ..) if on_demand => {
+                kernel(base, OnDemandTucker::build(&t, &wigner, &table, evec))
+            }
+            (_, Some(fit), _) if on_demand => kernel(base, OnDemandMcp::build(&fit, evec)),
             (Some(t), ..) if native => kernel(base, NativeTucker::build(&t, &wigner, &table, evec)),
             (Some(t), ..) => kernel(base, PreTucker::build(&t, &wigner, &table, evec)),
             (_, Some(fit), _) if native => kernel(base, fit.native(&table, evec)),
@@ -1001,19 +1013,27 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
                     epw.nmodes,
                     epw.nrr_g,
                 )?;
-                let svd = EphSvd::compress_global(&epmat, DEFAULT_TOL, MAX_RANK, svd_rank);
+                let svd = if slices > 0 {
+                    EphSvd::compress_slices(&epmat, DEFAULT_TOL, slices)
+                } else {
+                    EphSvd::compress_global(&epmat, DEFAULT_TOL, MAX_RANK, svd_rank)
+                };
                 let head = VertexTable::load_head(&table_path)?;
                 let same = |(new, old): (&f64, &f64)| (new - old).abs() <= 1e-9 * old.abs();
                 if svd.pair_offsets != head.pair_offsets || !svd.s.iter().zip(&head.s).all(same) {
                     return Err(format!(
-                        "--native: the SVD of {} with budget {svd_rank} and cap {MAX_RANK} is not \
-                         the one of {}",
+                        "--native: the SVD of {} with budget {svd_rank} and cap {MAX_RANK} (or \
+                         --slices {slices}) is not the one of {}",
                         dataset.display(),
                         table_path.display()
                     )
                     .into());
                 }
-                kernel(base, NativeSvd::build(&svd, &wigner, &table, evec))
+                if on_demand {
+                    kernel(base, OnDemandSvd::build(&svd, &wigner, evec))
+                } else {
+                    kernel(base, NativeSvd::build(&svd, &wigner, &table, evec))
+                }
             }
         };
         log::info!(

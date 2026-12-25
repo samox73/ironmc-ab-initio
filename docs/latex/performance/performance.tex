@@ -620,6 +620,35 @@ uncompressed, native lattice sum & $1.3$ & $2.2\times10^{-5}$ & $7.1\times10^{-4
 \paragraph{Mode basis at degenerate phonons (fixed 2026-12-25).}
 All $17$ runs with raw MCP stopped at the start on \texttt{replica}. Phonon branches of equal frequency are fixed only up to a rotation, and the eigensolver picks another one on another processor. Those kernels compute the phonon eigenvectors at the start of a run and took the long-range vertex from the table, which was built on the laptop; the check that both are in one basis failed. Now both come from the same eigenvectors, and only what a rotation cannot change is compared with the table. Runs with tables stored per branch are not affected.
 
+\paragraph{With and without tables (2026-12-25).}
+All momenta of the sampler lie on a grid of $n^{3}$ points. So the Fourier sums of the factors over the lattice vectors ($N_{e}=617$ for the electron, $N_{p}=725$ for the phonon) can be done once per grid momentum and stored; this is what all kernels above do. Without tables they are done again in every evaluation, as for a momentum that is not known beforehand. \texttt{src/on\_demand.rs} evaluates the raw forms this way (\texttt{cpu run --on-demand}, kernels \texttt{*-demand} of the benchmark). Band and phonon eigenvectors come from tables in both cases, they are the same for all forms. Counted complex products per evaluation, $M=96$:
+\begin{center}
+\begin{tabular}{lrrl}
+form & without tables & with tables & formula without tables \\\hline
+uncompressed & $4.3\times10^{7}$ & $12\,288$ & $M N_{e}N_{p}$ \\
+slice-wise SVD, $r=20$ & $2.6\times10^{6}$ & $1920$ & $M r(N_{e}+N_{p})$ \\
+our SVD, $800$ & $4.0\times10^{6}$ & $800$ & $800\,(N_{e}+6N_{p})$ \\
+raw Tucker, $r=75$ & $7.0\times10^{5}$ & $1800$ & $rN_{e}+2rN_{p}+Mr^{2}$ \\
+raw Tucker, $r=150$ & $2.5\times10^{6}$ & $3600$ & same \\
+raw MCP, $R=32$ & $5.5\times10^{5}$ & $64$ & $R N_{e}(4\cdot4+2\cdot6)$ \\
+\end{tabular}
+\end{center}
+The factor $2$ for Tucker is there because the Wigner--Seitz weights of $\mathbf R_{p}$ differ between the two atoms. Reading: Tucker $75$ and the slice-wise SVD at $r=20$ have the same tensor error ($0.0081$, $0.0080$). Without tables Tucker needs $3.7$ times fewer products, with tables about as many. Our SVD is the best of the raw two-factor forms with tables and the worst without. The fitted forms exist only with tables, because their phonon factors are solved for each grid momentum.
+
+Checks: on a random tensor each kernel equals the lattice sum written out term by term; on $8^{3}$ runs with and without tables have the same mean order in every digit and energies equal within $10^{-7}$~eV (both SVDs, Tucker $75$, raw MCP $8$). Rates at $n=120$ are open (\texttt{perf.kernels-tables}, \texttt{perf.cost-n120}).
+
+\paragraph{The energy is not a sum of a short-range and a long-range part (2026-12-25).}
+The vertex is a sum, $g=g_{S}+g_{L}$, but the energy is not linear in it. Already in second order $\lvert g_{S}+g_{L}\rvert^{2}=\lvert g_{S}\rvert^{2}+\lvert g_{L}\rvert^{2}+2\,\mathrm{Re}\,g_{S}^{*}g_{L}$, and every higher order mixes the two further. Second-order energy at $\Gamma$ in meV:
+\begin{center}
+\begin{tabular}{rrrrrl}
+$n$ & full & $g_{S}$ alone & $g_{L}$ alone & cross term & vertex \\\hline
+$8$ & $-111.3$ & $-20.6$ & $-78.5$ & $-12.2$ & uncompressed \\
+$12$ & $-150.9$ & $-21.0$ & $-119.0$ & $-10.9$ & uncompressed \\
+$20$ & $-206.9$ & $-20.9$ & $-175.7$ & $-10.2$ & SVD $800$ \\
+\end{tabular}
+\end{center}
+The cross term is half as large as the short-range term, so a ``short-range contribution'' is not defined without saying where the cross term goes. No runs with one part only are planned. That the short-range vertex matters is seen without them: the second-order energy without it is $31$~meV higher at $n=20$, $15\,\%$, and coarse compressions of it shift $E_{0}$ by up to $8$~meV.
+
 \paragraph{Fewer numbers are not a faster sampler.}
 The paper states that the speedup of MCP is proportional to $1/p$, and quotes factors of about $90$ (Si) and $500$ (MoS$_{2}$) for the interpolation of couplings. That is the cost of the coupling alone. In our sampler at $n=120$ MCP at $R=32$ needs $12.5$ times less memory than the SVD at $800$, and the step rate is $25\,\%$ higher (Sec.~\ref{sec:mcp}): most of a step is not the vertex. The vertex took $76\,\%$ of a step before the engine work of Sec.~\ref{sec:cpu-2026-12}, which reduced the number of evaluations per step and their cost and raised the step rate at $n=120$ from $1.88\times10^{6}$ to about $4\times10^{7}$ steps/s with the same rank-$800$ tables, i.e.\ without any change of the compression. The kernel benchmark below separates the two. Which part of a speedup belongs to the compression and which to the implementation can only be told if both evaluations are measured for the same factors.
 

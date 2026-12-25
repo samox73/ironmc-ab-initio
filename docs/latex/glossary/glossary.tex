@@ -126,6 +126,8 @@ reference; this file only defines the words.
 
 \term{Doubling scan} Fixed-$\tau$ runs at $\tau,2\tau,4\tau,\dots$ at the same $(n,\mathbf p)$. Shrinking successive energy differences indicate excited-state decay, growing ones continuum contamination.
 
+\term{On demand (without tables)} Evaluation of a compressed vertex in which the Fourier sums over the lattice vectors are done for every evaluation. With tables they are done once per grid momentum and stored. The vertex is the same, only the cost differs.
+
 \term{Slice-wise SVD} One truncated SVD in ($\mathbf R_{e},\mathbf R_{p}$) for every orbital pair and displacement, all with the same rank ($96$ slices for LiF). Our own tables use one SVD per orbital pair and one common budget instead.
 
 \term{Central-slice estimator} An observable (phonon number, $Z_{N}$, per-mode occupation, electron momentum) measured by inserting its operator at times in a window around $\tau/2$. The quasiparticle weight $Z$ is measured this way in runs of fixed $\tau$: the sign-weighted share of the time in the window that no phonon arc covers. Unlike the log-derivative energy estimator, whole-worldline averages of occupations are biased by $O(1/\Delta\tau)$ from the ends, where the cloud is still forming.

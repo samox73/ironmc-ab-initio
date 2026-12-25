@@ -1,0 +1,13 @@
+title: 'Slice-wise SVD table at 100³, rank 20'
+status: open
+question: "96 slices with 20 components each, squared tensor error 0.0080."
+run: ironmc tables build 100 --slices 20 --max-gib 220 --out datasets/LiF/table-n100-slice20-f32.rmcvtab
+slurm:
+  partition: replica-xeon
+  time: 48:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-25T11:00:00+01:00
+closed_at: null
+outcome: null
+notes: []

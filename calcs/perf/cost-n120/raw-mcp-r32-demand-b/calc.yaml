@@ -1,0 +1,15 @@
+title: 'Step rate at 120³: raw MCP 32, without tables, run b'
+status: open
+question: "Steps per second and memory on spoodie05, 40 chains. Only the rate counts; the run is too short for an energy."
+run: ironmc cpu run 120 --mcp datasets/LiF/mcp-fits/raw-r32-seed0.rmcraw --on-demand
+slurm:
+  partition: spoodie05
+  time: 24:00:00
+blocked_by:
+- tables.replica.n120-svd800
+- perf.kernels-tables
+derived_from: null
+opened_at: 2026-12-25T11:00:00+01:00
+closed_at: null
+outcome: null
+notes: []

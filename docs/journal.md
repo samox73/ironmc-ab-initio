@@ -868,3 +868,10 @@ Goal: compare the four representations of the short-range vertex in accuracy, co
 - `ironmc tables build --slices <r>`: slice-wise SVD (96 slices, equal rank). Squared tensor error 0.0080 at rank 20 (1920 components); our SVD has 0.0064 with 800 components. After the change the production table on 8³ is byte-identical.
 - 17 raw MCP runs had failed: phonon branches of equal frequency come out rotated on another processor. Fixed in `phonon_modes`: short and long part use the same eigenvectors.
 - New calculations: `systematics.compare-slices` (slice-wise SVD at six ranks and three more references on 12³), 15 more vertices or references in `systematics.compare-grid.n20-*` (candidate ranks and their neighbours), tables in `tables.compare`.
+
+**With and without tables; 100³ and 120³ (2026-12-25).**
+
+- `src/on_demand.rs`, `cpu run --on-demand`: raw SVD (both kinds), Tucker and MCP with the Fourier sums done in every evaluation. Same trajectory as with tables, energies equal within 1e-7 eV on 8³. Counted products per evaluation without / with tables: slice-wise SVD 20 2.6e6 / 1920, SVD 800 4.0e6 / 800, Tucker 75 7.0e5 / 1800, Tucker 150 2.5e6 / 3600, raw MCP 32 5.5e5 / 64, uncompressed 4.3e7 / 12 288.
+- Short and long range: the energy is not a sum of two parts. Second order on 20³: g_S alone -20.9, g_L alone -175.7, both -206.9 meV, so -10.2 meV belong to neither. No separate runs.
+- New calculations: `systematics.compare-grid.n100-*` and `n120-*` (uncompressed, SVD 800, slice-wise SVD 20, Tucker 75 and 150, fitted MCP 32; all with Z), their tables in `tables.replica`, `perf.kernels-tables`, 18 runs in `perf.cost-n120` with and without tables.
+- Rule for the cost runs unchanged: predicted rates are written down after `perf.kernels-tables` and before `perf.cost-n120`.
