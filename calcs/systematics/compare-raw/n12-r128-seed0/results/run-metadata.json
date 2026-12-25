@@ -1,0 +1,15 @@
+{
+  "engine": "cpu-slotmap",
+  "grid": 12,
+  "mcp": {
+    "file": "raw-r128-seed0.rmcraw",
+    "rank": 128
+  },
+  "p_ext": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "svd_rank": 8192,
+  "table": "mcp-accuracy-n12-full-f32.rmcvtab"
+}
