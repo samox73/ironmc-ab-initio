@@ -1,0 +1,23 @@
+raw MCP, grid 8, rank 8, seed 0, data fraction 0.23%
+  evaluation 25: squared error 7.0455e-01, 8 s
+  evaluation 50: squared error 2.7030e-01, 11 s
+  evaluation 75: squared error 2.3655e-01, 15 s
+  evaluation 100: squared error 2.2433e-01, 18 s
+  evaluation 125: squared error 2.1747e-01, 22 s
+  evaluation 150: squared error 2.1306e-01, 25 s
+  evaluation 175: squared error 2.0910e-01, 29 s
+  evaluation 200: squared error 2.0526e-01, 32 s
+  evaluation 225: squared error 2.0221e-01, 36 s
+  evaluation 250: squared error 1.9968e-01, 39 s
+  evaluation 275: squared error 1.9675e-01, 43 s
+  evaluation 300: squared error 1.9300e-01, 46 s
+  evaluation 325: squared error 1.9055e-01, 49 s
+  evaluation 350: squared error 1.8995e-01, 53 s
+  evaluation 375: squared error 1.8986e-01, 56 s
+  evaluation 400: squared error 1.8981e-01, 60 s
+  evaluation 425: squared error 1.8966e-01, 63 s
+  evaluation 450: squared error 1.8965e-01, 66 s
+squared error 1.8965e-01 of the tensor (all orbitals) on the fit grid 8
+frobenius 4.3499e-01 of the contracted vertex on grid 8
+frobenius 4.3460e-01 of the contracted vertex on grid 12
+B(q) and conj(B(-q)) of the fit differ by 1.2e-06

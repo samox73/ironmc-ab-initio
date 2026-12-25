@@ -1,0 +1,66 @@
+raw MCP, grid 8, rank 8, seed 2, data fraction 0.23%
+  evaluation 25: squared error 3.4459e-01, 7 s
+  evaluation 50: squared error 2.1847e-01, 11 s
+  evaluation 75: squared error 1.6621e-01, 14 s
+  evaluation 100: squared error 1.2946e-01, 18 s
+  evaluation 125: squared error 1.0830e-01, 21 s
+  evaluation 150: squared error 9.6816e-02, 25 s
+  evaluation 175: squared error 8.7596e-02, 28 s
+  evaluation 200: squared error 8.1789e-02, 32 s
+  evaluation 225: squared error 7.9052e-02, 35 s
+  evaluation 250: squared error 7.7277e-02, 39 s
+  evaluation 275: squared error 7.5959e-02, 43 s
+  evaluation 300: squared error 7.4921e-02, 46 s
+  evaluation 325: squared error 7.3906e-02, 50 s
+  evaluation 350: squared error 7.3201e-02, 53 s
+  evaluation 375: squared error 7.2614e-02, 57 s
+  evaluation 400: squared error 7.2183e-02, 60 s
+  evaluation 425: squared error 7.1836e-02, 64 s
+  evaluation 450: squared error 7.1549e-02, 67 s
+  evaluation 475: squared error 7.1361e-02, 71 s
+  evaluation 500: squared error 7.1167e-02, 74 s
+  evaluation 525: squared error 7.0954e-02, 78 s
+  evaluation 550: squared error 7.0793e-02, 82 s
+  evaluation 575: squared error 7.0583e-02, 85 s
+  evaluation 600: squared error 7.0414e-02, 89 s
+  evaluation 625: squared error 7.0239e-02, 92 s
+  evaluation 650: squared error 7.0061e-02, 96 s
+  evaluation 675: squared error 6.9859e-02, 99 s
+  evaluation 700: squared error 6.9706e-02, 103 s
+  evaluation 725: squared error 6.9562e-02, 106 s
+  evaluation 750: squared error 6.9440e-02, 110 s
+  evaluation 775: squared error 6.9303e-02, 113 s
+  evaluation 800: squared error 6.9194e-02, 117 s
+  evaluation 825: squared error 6.9118e-02, 120 s
+  evaluation 850: squared error 6.9069e-02, 124 s
+  evaluation 875: squared error 6.9040e-02, 127 s
+  evaluation 900: squared error 6.9000e-02, 131 s
+  evaluation 925: squared error 6.8961e-02, 135 s
+  evaluation 950: squared error 6.8908e-02, 138 s
+  evaluation 975: squared error 6.8852e-02, 142 s
+  evaluation 1000: squared error 6.8803e-02, 145 s
+  evaluation 1025: squared error 6.8741e-02, 149 s
+  evaluation 1050: squared error 6.8665e-02, 152 s
+  evaluation 1075: squared error 6.8572e-02, 156 s
+  evaluation 1100: squared error 6.8499e-02, 159 s
+  evaluation 1125: squared error 6.8467e-02, 163 s
+  evaluation 1150: squared error 6.8434e-02, 166 s
+  evaluation 1175: squared error 6.8381e-02, 170 s
+  evaluation 1200: squared error 6.8278e-02, 173 s
+  evaluation 1225: squared error 6.8119e-02, 177 s
+  evaluation 1250: squared error 6.8031e-02, 180 s
+  evaluation 1275: squared error 6.7978e-02, 184 s
+  evaluation 1300: squared error 6.7948e-02, 187 s
+  evaluation 1325: squared error 6.7907e-02, 191 s
+  evaluation 1350: squared error 6.7801e-02, 195 s
+  evaluation 1375: squared error 6.7657e-02, 198 s
+  evaluation 1400: squared error 6.7597e-02, 202 s
+  evaluation 1425: squared error 6.7540e-02, 205 s
+  evaluation 1450: squared error 6.7462e-02, 209 s
+  evaluation 1475: squared error 6.7337e-02, 212 s
+  evaluation 1500: squared error 6.7256e-02, 216 s
+  evaluation 1525: squared error 6.7171e-02, 219 s
+squared error 6.7102e-02 of the tensor (all orbitals) on the fit grid 8
+frobenius 3.0940e-01 of the contracted vertex on grid 8
+frobenius 3.1078e-01 of the contracted vertex on grid 12
+B(q) and conj(B(-q)) of the fit differ by 1.1e-06

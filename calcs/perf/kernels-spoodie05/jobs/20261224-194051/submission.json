@@ -1,0 +1,11 @@
+{
+  "job_id": "18112",
+  "submitted_at": "2026-12-24T19:40:51+01:00",
+  "commit": "073d5d7",
+  "dirty": false,
+  "config": null,
+  "config_sha256": null,
+  "body": "ironmc bench kernels 120 --threads \"1,40\" --only [svd:800 svd-native:800 mcp:32 mcp-native:32 mcp:64 mcp-native:64 mcp:128 mcp-native:128 shared:32 shared:64 shared:128 tucker:25 tucker:49 tucker:96 tucker:200 tucker:512 tucker-native:53:53 tucker-native:96:96 tucker-native:200:200 wannier-native]",
+  "points": null,
+  "after": null
+}

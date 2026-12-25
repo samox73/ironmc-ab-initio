@@ -1,0 +1,24 @@
+{
+  "code": "073d5d7a4+ironmc-6e4719e6c",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-grid/n20-svd800/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.2510400464662365,
+      "stderr": 0.000041816368010163115
+    },
+    "mean_order": {
+      "mean": 76.101304323125,
+      "stderr": 0.035353824628246454
+    },
+    "sign": {
+      "mean": 0.9407077164634751,
+      "stderr": 0.0003209870935511491
+    },
+    "steps_done": 96000000000
+  },
+  "steps_done": 96000000000,
+  "steps_per_sec": 16616379.008993892,
+  "wall_secs": 5777.432011393
+}
