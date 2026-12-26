@@ -23,7 +23,7 @@ use crate::eph_svd::EphSvd;
 use crate::epw::{Crystal, EpmatWp, EpwData, Wigner, WsGrid};
 use crate::longrange::{g_long_cart, project_cartesian_branches, quantized_eigenvectors};
 use crate::model_abinitio::AbInitioModel;
-use crate::reconstruct::{Phonons, RY_TO_EV, RY_TO_THZ, interpolate_d_polar, phase};
+use crate::reconstruct::{RY_TO_EV, RY_TO_THZ, interpolate_d_polar, phase};
 use crate::vertex_table::{VertexTable, dot_f32};
 use nalgebra::{DMatrix, Vector3};
 use num_complex::{Complex, Complex64};
@@ -472,85 +472,116 @@ impl TuckerFactors {
 }
 
 /// Phonon eigenvectors with the zero-point amplitude, E_νa(q), `[q][ν][a]`,
-/// zero for modes below the cutoff. In the mode basis of `base`, for data that
-/// is stored in that basis; an error if this machine finds another one (see
-/// [`phonon_modes`]).
+/// zero for modes below the cutoff, in the mode basis of `base`
+/// ([`modes_in_basis_of`]).
 pub fn phonon_eigenvectors(
     epw: &EpwData,
     crystal: &Crystal,
     wigner: &Wigner,
     base: &VertexTable,
 ) -> Result<Vec<Cf>, String> {
-    let (evec, long) = phonon_modes(epw, crystal, wigner, base)?;
-    let same = |(new, old): (&Cf, &Cf)| (new - old).norm() <= 1e-9 + 1e-6 * old.norm();
-    match long.iter().zip(&base.long_ev).position(|pair| !same(pair)) {
-        None => Ok(evec),
-        Some(i) => Err(format!(
-            "phonon branches at q index {} are in another basis than the base table's: build the \
-             base table on this kind of machine",
-            i / base.nmodes
-        )),
-    }
+    let rows: Result<Vec<Vec<Cf>>, String> = (0..base.len())
+        .into_par_iter()
+        .map(|q| modes_in_basis_of(epw, crystal, wigner, base, q))
+        .collect();
+    Ok(rows?.concat())
 }
 
-/// Phonon eigenvectors as in [`phonon_eigenvectors`] and the long-range vertex
-/// `[q][ν]` in the same mode basis.
+/// `[ν][a]` of [`phonon_eigenvectors`] at one momentum.
 ///
-/// Modes of equal frequency are fixed only up to a rotation, and which one the
-/// eigensolver returns depends on the processor. The physics does not, as long
-/// as the short and the long part use the same one: a run whose short part is
-/// made from these eigenvectors must take this long part, not the one in `base`.
-/// Checked against `base`: frequencies, and Σ_ν |g_long|² over modes of equal
-/// frequency, which no rotation changes.
-pub fn phonon_modes(
+/// Modes of equal frequency are fixed only up to a unitary rotation (a single
+/// mode up to a phase), and which one the eigensolver returns depends on the
+/// last bits of its input. The short-range vertex made from these vectors is
+/// added to the long-range vertex stored in `base`, so both must be in one
+/// basis. Within every group of equal frequency the new vectors are therefore
+/// rotated such that they give the stored long-range vertex. This rotation is
+/// not unique for two modes or more, but any of them is right: the sampler sums
+/// over the group, and Σ_ν g_ν(k)·g_ν(k')* does not change under a rotation of
+/// short and long part together.
+pub fn modes_in_basis_of(
     epw: &EpwData,
     crystal: &Crystal,
     wigner: &Wigner,
     base: &VertexTable,
-) -> Result<(Vec<Cf>, Vec<Cf>), String> {
-    let nm = base.nmodes;
-    let rows: Result<Vec<(Vec<Cf>, Vec<Cf>)>, String> = (0..base.len())
-        .into_par_iter()
-        .map(|q| {
-            let point = base.point(q);
-            let phonons = interpolate_d_polar(epw, crystal, wigner, point);
-            let cutoff = base.phfreq_cutoff_ev;
-            let long = g_long_cart(crystal, epw, point);
-            let long = project_cartesian_branches(crystal, &phonons, &long, cutoff);
-            let omega = &base.phonon_ev[q * nm..(q + 1) * nm];
-            if !same_modes(omega, &phonons_ev(&phonons), row(&base.long_ev, q, nm), &long) {
-                return Err(format!(
-                    "phonon branches at q index {q} differ from the base table's; it was built \
-                     from other inputs or code"
-                ));
-            }
-            Ok((quantized_eigenvectors(crystal, &phonons, cutoff), long))
-        })
-        .collect();
-    let (evec, long): (Vec<_>, Vec<_>) = rows?.into_iter().unzip();
-    Ok((evec.concat(), long.concat()))
+    q: usize,
+) -> Result<Vec<Cf>, String> {
+    let (nm, point, cutoff) = (base.nmodes, base.point(q), base.phfreq_cutoff_ev);
+    let phonons = interpolate_d_polar(epw, crystal, wigner, point);
+    let long = g_long_cart(crystal, epw, point);
+    let mut long = project_cartesian_branches(crystal, &phonons, &long, cutoff);
+    let mut evec = quantized_eigenvectors(crystal, &phonons, cutoff);
+    let new: Vec<f64> = phonons.omega_thz.iter().map(|w| w.abs() / RY_TO_THZ * RY_TO_EV).collect();
+    if align_modes(
+        row(&base.phonon_ev, q, nm),
+        &new,
+        row(&base.long_ev, q, nm),
+        &mut long,
+        &mut evec,
+    ) {
+        Ok(evec)
+    } else {
+        Err(format!(
+            "phonon branches at q index {q} differ from the base table's; it was built from other \
+             inputs or code"
+        ))
+    }
 }
 
-/// Phonon energies in eV, as [`VertexTable`] stores them.
-fn phonons_ev(phonons: &Phonons) -> Vec<f64> {
-    phonons.omega_thz.iter().map(|w| w.abs() / RY_TO_THZ * RY_TO_EV).collect()
-}
-
-/// Equal frequencies, and equal Σ|long|² within every group of (nearly) equal
-/// frequency.
-fn same_modes(omega: &[f64], new_omega: &[f64], long: &[Cf], new_long: &[Cf]) -> bool {
+/// Rotate `long` `[ν]` and `evec` `[ν][a]` within each group of equal frequency
+/// so that `long` becomes `target`. False if the frequencies differ or no
+/// rotation does it.
+fn align_modes(
+    omega: &[f64],
+    new_omega: &[f64],
+    target: &[Cf],
+    long: &mut [Cf],
+    evec: &mut [Cf],
+) -> bool {
     /// Modes closer than this (eV) count as one group.
     const GROUP: f64 = 1e-6;
+    let nm = omega.len();
     if omega.iter().zip(new_omega).any(|(a, b)| (a - b).abs() > GROUP) {
         return false;
     }
+    let norm = |v: &[Cf]| v.iter().map(|z| z.norm_sqr()).sum::<f64>().sqrt();
     let mut start = 0;
-    (1..=omega.len()).filter(|&i| i == omega.len() || omega[i] - omega[i - 1] > GROUP).all(|end| {
-        let sum = |g: &[Cf]| g[start..end].iter().map(|z| z.norm_sqr()).sum::<f64>();
-        let (old, new) = (sum(long), sum(new_long));
+    for end in 1..=nm {
+        if end < nm && omega[end] - omega[end - 1] <= GROUP {
+            continue;
+        }
+        let (a, b) = (&long[start..end], &target[start..end]);
+        let (na, nb) = (norm(a), norm(b));
+        // No long-range part: every basis is as good as the other.
+        if na > 1e-12 && nb > 1e-12 {
+            // A reflection that takes a/|a| to e^{−iθ}·b/|b|, times e^{iθ}; θ
+            // makes the scalar product real, which a reflection needs.
+            let overlap: Cf = a.iter().zip(b).map(|(a, b)| a.conj() * b).sum();
+            let turn = if overlap.norm() > 1e-14 * na * nb {
+                overlap / overlap.norm()
+            } else {
+                Cf::new(1.0, 0.0)
+            };
+            let w: Vec<Cf> = a.iter().zip(b).map(|(a, b)| a / na - turn.conj() * b / nb).collect();
+            let w2 = norm(&w).powi(2);
+            let apply = |column: &mut [Cf]| {
+                if w2 > 1e-28 {
+                    let along: Cf =
+                        w.iter().zip(column.iter()).map(|(w, x)| w.conj() * x).sum::<Cf>() * 2.0
+                            / w2;
+                    column.iter_mut().zip(&w).for_each(|(x, w)| *x -= along * w);
+                }
+                column.iter_mut().for_each(|x| *x *= turn);
+            };
+            apply(&mut long[start..end]);
+            for a in 0..nm {
+                let mut column: Vec<Cf> = (start..end).map(|nu| evec[nu * nm + a]).collect();
+                apply(&mut column);
+                (start..end).zip(column).for_each(|(nu, x)| evec[nu * nm + a] = x);
+            }
+        }
         start = end;
-        (old - new).abs() <= 1e-15 + 2e-6 * old
-    })
+    }
+    long.iter().zip(target).all(|(new, old)| (new - old).norm() <= 1e-9 + 2e-6 * old.norm())
 }
 
 impl NativeSvd {
@@ -807,6 +838,45 @@ mod tests {
         (0..count)
             .map(|_| Cf::new(rng.random_range(-1.0..1.0), rng.random_range(-1.0..1.0)))
             .collect()
+    }
+
+    #[test]
+    fn modes_of_equal_frequency_are_rotated_into_the_basis_of_the_table() {
+        let mut s = Setup::new();
+        let nm = 4;
+        // Modes 1 and 2 have one frequency.
+        let omega = [0.01, 0.05, 0.05 + 1e-9, 0.08];
+        let cart = random(&mut s.rng, nm);
+        let project = |evec: &[Cf]| -> Vec<Cf> {
+            evec.chunks_exact(nm).map(|e| e.iter().zip(&cart).map(|(e, g)| e * g).sum()).collect()
+        };
+        let old = random(&mut s.rng, nm * nm);
+        // Another basis: phases on modes 0 and 3, a unitary on 1 and 2.
+        let (c, x) = (Cf::from_polar(0.6, 0.3), Cf::from_polar(0.8, 1.1));
+        let mut new = old.clone();
+        for a in 0..nm {
+            let (p, r) = (old[nm + a], old[2 * nm + a]);
+            (new[nm + a], new[2 * nm + a]) = (c * p + x * r, -x.conj() * p + c.conj() * r);
+            new[a] *= Cf::cis(2.0);
+            new[3 * nm + a] *= Cf::cis(-1.0);
+        }
+        let (target, mut long) = (project(&old), project(&new));
+        assert!((long[1] - target[1]).norm() > 0.1);
+        assert!(align_modes(&omega, &omega, &target, &mut long, &mut new));
+        // Vectors and long part belong together again, and Σ_ν E_ν E_ν† of the
+        // pair is what it was.
+        assert!(project(&new).iter().zip(&target).all(|(a, b)| (a - b).norm() < 1e-12));
+        for ab in 0..nm * nm {
+            let pair = |e: &[Cf]| -> Cf {
+                (1..3).map(|nu| e[nu * nm + ab / nm] * e[nu * nm + ab % nm].conj()).sum()
+            };
+            assert!((pair(&new) - pair(&old)).norm() < 1e-12);
+        }
+        // Another frequency or another strength is an error.
+        let shifted = omega.map(|w| w + 1e-4);
+        assert!(!align_modes(&omega, &shifted, &target, &mut long.clone(), &mut new.clone()));
+        let stronger: Vec<Cf> = target.iter().map(|z| z * 1.01).collect();
+        assert!(!align_modes(&omega, &omega, &stronger, &mut long, &mut new));
     }
 
     #[test]

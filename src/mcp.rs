@@ -32,9 +32,8 @@
 //! degeneracies. h_k is tabulated once for k ∈ K.
 
 use crate::epw::{Crystal, EpmatWp, EpwData, Wigner};
-use crate::factors::{FactorModel, NativeMcp, ShortVertex};
-use crate::longrange::{g_long_cart, project_cartesian_branches, quantized_eigenvectors};
-use crate::reconstruct::{RY_TO_EV, interpolate_d_polar, phase};
+use crate::factors::{FactorModel, NativeMcp, ShortVertex, modes_in_basis_of};
+use crate::reconstruct::{RY_TO_EV, phase};
 use crate::vertex_table::{VertexTable, read_complex_f32};
 use nalgebra::DMatrix;
 use num_complex::{Complex, Complex64};
@@ -304,9 +303,8 @@ impl BuildInputs<'_> {
                         .map(|&r| phase(point, r))
                         .map(|p| (p.re, p.im))
                         .unzip();
-                    let phonons = interpolate_d_polar(epw, self.crystal, self.wigner, point);
-                    let evec =
-                        quantized_eigenvectors(self.crystal, &phonons, base.phfreq_cutoff_ev);
+                    let evec = modes_in_basis_of(epw, self.crystal, self.wigner, base, q)
+                        .expect("the build has checked the phonon modes");
                     let bra = &base.cbm_evec[kp * nb..(kp + 1) * nb];
                     let cart: Vec<Cf> = (0..nm)
                         .map(|a| {
@@ -356,29 +354,8 @@ impl BuildInputs<'_> {
                 let p = phase(point, r);
                 (p_re[j * nrp + rp], p_im[j * nrp + rp]) = (p.re, p.im);
             }
-            let phonons = interpolate_d_polar(epw, self.crystal, self.wigner, point);
-            // The mode basis must be the base table's, or MCP short part and
-            // tabulated long part would be in different bases. Spot check.
-            if (q0 + j).is_multiple_of(251) {
-                let long = project_cartesian_branches(
-                    self.crystal,
-                    &phonons,
-                    &g_long_cart(self.crystal, epw, point),
-                    base.phfreq_cutoff_ev,
-                );
-                let stored = &base.long_ev[(q0 + j) * nm..(q0 + j + 1) * nm];
-                if long
-                    .iter()
-                    .zip(stored)
-                    .any(|(new, old)| (new - old).norm() > 1e-9 + 1e-6 * old.norm())
-                {
-                    return Err(format!(
-                        "phonon branches at q index {} differ from the base table's; it was built from other inputs or code",
-                        q0 + j
-                    ));
-                }
-            }
-            evec.push(quantized_eigenvectors(self.crystal, &phonons, base.phfreq_cutoff_ev));
+            // In the mode basis of the base table: its long part is added later.
+            evec.push(modes_in_basis_of(epw, self.crystal, self.wigner, base, q0 + j)?);
         }
 
         // s[kk][a*nb + n][j] = Σ_Rp e^{2πi q_j·Rp} h_k(Rp,a,n); j innermost, so

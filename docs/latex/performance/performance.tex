@@ -617,8 +617,8 @@ uncompressed, native lattice sum & $1.3$ & $2.2\times10^{-5}$ & $7.1\times10^{-4
 \end{tabular}
 \end{center}
 
-\paragraph{Mode basis at degenerate phonons (fixed 2026-12-25).}
-All $17$ runs with raw MCP stopped at the start on \texttt{replica}. Phonon branches of equal frequency are fixed only up to a rotation, and the eigensolver picks another one on another processor. Those kernels compute the phonon eigenvectors at the start of a run and took the long-range vertex from the table, which was built on the laptop; the check that both are in one basis failed. Now both come from the same eigenvectors, and only what a rotation cannot change is compared with the table. Runs with tables stored per branch are not affected.
+\paragraph{Mode basis at degenerate phonons (2026-12-25, final form 2026-12-26).}
+Phonon branches of equal frequency are fixed only up to a unitary rotation, and the last bits of the dynamical matrix decide which one the eigensolver returns. It can change with the processor and with a new build of the program. The tables hold the long-range vertex per branch, so a short-range vertex made from freshly computed eigenvectors may be in another basis. First $17$ sampler runs with raw MCP and later two builds of MCP tables were stopped by the checks for this. Now the new eigenvectors are rotated within every group of equal frequency (closer than $10^{-6}$~eV) until they reproduce the stored long-range vertex $l_{\nu}(\qv)$ (\texttt{modes\_in\_basis\_of}). The rotation is a reflection times a phase that takes the new vector $l$ to the stored one. It is not unique for a pair, but every such rotation is right, because the sampler sums over the pair and $\sum_{\nu}g_{\nu}(\kv,\qv)\,g_{\nu}^{*}(\kv',\qv)$ does not change when short and long part are rotated together. It is applied at every $\qv$; the builder used to check only every $251$st. Tables built before are not affected: they were made by the same program as their base table and passed up to $6900$ of these checks. The MCP table on $12^{3}$ is byte-identical after the change.
 
 \paragraph{With and without tables (2026-12-25).}
 All momenta of the sampler lie on a grid of $n^{3}$ points. So the Fourier sums of the factors over the lattice vectors ($N_{e}=617$ for the electron, $N_{p}=725$ for the phonon) can be done once per grid momentum and stored; this is what all kernels above do. Without tables they are done again in every evaluation, as for a momentum that is not known beforehand. \texttt{src/on\_demand.rs} evaluates the raw forms this way (\texttt{cpu run --on-demand}, kernels \texttt{*-demand} of the benchmark). Band and phonon eigenvectors come from tables in both cases, they are the same for all forms. Counted complex products per evaluation, $M=96$:
@@ -636,6 +636,23 @@ raw MCP, $R=32$ & $5.5\times10^{5}$ & $64$ & $R N_{e}(4\cdot4+2\cdot6)$ \\
 The factor $2$ for Tucker is there because the Wigner--Seitz weights of $\mathbf R_{p}$ differ between the two atoms. Reading: Tucker $75$ and the slice-wise SVD at $r=20$ have the same tensor error ($0.0081$, $0.0080$). Without tables Tucker needs $3.7$ times fewer products, with tables about as many. Our SVD is the best of the raw two-factor forms with tables and the worst without. The fitted forms exist only with tables, because their phonon factors are solved for each grid momentum.
 
 Checks: on a random tensor each kernel equals the lattice sum written out term by term; on $8^{3}$ runs with and without tables have the same mean order in every digit and energies equal within $10^{-7}$~eV (both SVDs, Tucker $75$, raw MCP $8$). Rates at $n=120$ are open (\texttt{perf.kernels-tables}, \texttt{perf.cost-n120}).
+
+\paragraph{Kernel rates with and without tables, and predicted step rates (2026-12-26, before the runs).}
+\texttt{perf.kernels-tables} on spoodie05 (2$\times$ Xeon Gold 6248), $n=120$, random momenta. Rates in evaluations/s. The last two columns are the step rates predicted from $40/(T_{\mathrm{rest}}+e\,t_{\mathrm{eval}})$ with $e=0.18$ evaluations per step, $t_{\mathrm{eval}}$ the time of one evaluation with $40$ threads and $T_{\mathrm{rest}}=2.2~\mu$s, taken from the MCP and SVD runs on the EPYC nodes ($24$ chains, $1.11$ and $1.02\times10^{7}$ steps/s), so not measured on this processor.
+\begin{center}
+\begin{tabular}{lrrrrrr}
+ & \multicolumn{2}{c}{without tables} & \multicolumn{2}{c}{with tables} & \multicolumn{2}{c}{predicted steps/s} \\
+form & $1$ thread & $40$ & $1$ thread & $40$ & without & with \\\hline
+uncompressed & $21.5$ & $6.3\times10^{2}$ & $7.3\times10^{4}$ & $1.0\times10^{6}$ & $3.5\times10^{3}$ & $4.3\times10^{6}$ \\
+slice-wise SVD, $20$ & $6.3\times10^{2}$ & $1.9\times10^{4}$ & $2.5\times10^{5}$ & $3.3\times10^{6}$ & $1.0\times10^{5}$ & $9.1\times10^{6}$ \\
+SVD $800$ & $3.2\times10^{2}$ & $9.7\times10^{3}$ & $6.3\times10^{5}$ & $7.2\times10^{6}$ & $5.4\times10^{4}$ & $1.25\times10^{7}$ \\
+Tucker $75$ & $1.9\times10^{3}$ & $5.4\times10^{4}$ & $3.6\times10^{5}$ & $5.7\times10^{6}$ & $3.0\times10^{5}$ & $1.16\times10^{7}$ \\
+Tucker $150$ & $5.8\times10^{2}$ & $1.6\times10^{4}$ & $2.0\times10^{5}$ & $3.1\times10^{6}$ & $8.7\times10^{4}$ & $8.9\times10^{6}$ \\
+raw MCP $64$ & $1.5\times10^{3}$ & $4.5\times10^{4}$ & $1.5\times10^{6}$ & $1.8\times10^{7}$ & $2.5\times10^{5}$ & $1.55\times10^{7}$ \\
+fitted MCP $32$ & & & $1.5\times10^{6}$ & $3.9\times10^{7}$ & & $1.68\times10^{7}$ \\
+\end{tabular}
+\end{center}
+At equal tensor error Tucker $75$ evaluates $2.9$ times faster than the slice-wise SVD at rank $20$ without tables and $1.8$ times faster with tables ($40$ threads). Tucker $150$ costs about the same as that SVD in both cases ($0.84$ and $0.96$ of its rate), as expected from the counts.
 
 \paragraph{The energy is not a sum of a short-range and a long-range part (2026-12-25).}
 The vertex is a sum, $g=g_{S}+g_{L}$, but the energy is not linear in it. Already in second order $\lvert g_{S}+g_{L}\rvert^{2}=\lvert g_{S}\rvert^{2}+\lvert g_{L}\rvert^{2}+2\,\mathrm{Re}\,g_{S}^{*}g_{L}$, and every higher order mixes the two further. Second-order energy at $\Gamma$ in meV:
