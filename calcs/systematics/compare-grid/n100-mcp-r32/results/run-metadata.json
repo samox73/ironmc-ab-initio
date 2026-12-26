@@ -1,0 +1,15 @@
+{
+  "engine": "cpu-slotmap",
+  "grid": 100,
+  "mcp": {
+    "file": "table-n100-mcp-s24-r32.rmcmcp",
+    "rank": 32
+  },
+  "p_ext": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "svd_rank": 800,
+  "table": "table-n100-r800-f32.rmcvtab"
+}

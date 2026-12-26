@@ -1,0 +1,28 @@
+{
+  "code": "033b448f7+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-grid/n20-slice12/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.2499553820521115,
+      "stderr": 0.00003867465346288206
+    },
+    "mean_order": {
+      "mean": 75.40868376197916,
+      "stderr": 0.03422417237120436
+    },
+    "sign": {
+      "mean": 0.9279628198872,
+      "stderr": 0.00043359590627135505
+    },
+    "steps_done": 96000000000,
+    "z": {
+      "mean": 0.23064640970315675,
+      "stderr": 0.00037259177458827305
+    }
+  },
+  "steps_done": 96000000000,
+  "steps_per_sec": 16560157.922293516,
+  "wall_secs": 5797.046166496
+}

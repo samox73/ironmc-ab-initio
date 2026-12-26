@@ -1,0 +1,13 @@
+title: 'Kernel rate of the full tensor without tables, single precision'
+status: open
+question: "wannier-native sums in double precision without vector instructions, the compressed kernels in single precision with them. tucker-demand at full rank (617, 725) is the full tensor sum in the routine of the others, plus 3 % for the trivial factors."
+run: ironmc bench kernels 120 --threads "1,40" --only [tucker-demand:617:725 wannier-native slice-demand:20 svd-demand:800 tucker-demand:75:75 tucker-demand:150:150]
+slurm:
+  partition: spoodie05
+  time: 04:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-25T11:00:00+01:00
+closed_at: null
+outcome: null
+notes: []

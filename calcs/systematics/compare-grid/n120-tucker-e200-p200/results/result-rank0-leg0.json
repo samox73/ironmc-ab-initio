@@ -1,0 +1,28 @@
+{
+  "code": "a6842fef9+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-grid/n120-tucker-e200-p200/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.37777786661746937,
+      "stderr": 0.00006180630900806871
+    },
+    "mean_order": {
+      "mean": 108.473176370625,
+      "stderr": 0.056895612928955314
+    },
+    "sign": {
+      "mean": 0.9335648019436197,
+      "stderr": 0.00043864454554265675
+    },
+    "steps_done": 96000000000,
+    "z": {
+      "mean": 0.04215370592276736,
+      "stderr": 0.00011637884173781444
+    }
+  },
+  "steps_done": 96000000000,
+  "steps_per_sec": 7844700.651200837,
+  "wall_secs": 12237.560649979
+}

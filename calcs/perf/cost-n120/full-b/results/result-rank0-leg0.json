@@ -1,0 +1,28 @@
+{
+  "code": "c097df584-dirty+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/perf/cost-n120/full-b/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.37731061066899163,
+      "stderr": 0.00029549737382278943
+    },
+    "mean_order": {
+      "mean": 108.676540895,
+      "stderr": 0.19274686546077963
+    },
+    "sign": {
+      "mean": 0.9338037374538529,
+      "stderr": 0.0016292052853416235
+    },
+    "steps_done": 4000000000,
+    "z": {
+      "mean": 0.04200214401468424,
+      "stderr": 0.0004944021521925744
+    }
+  },
+  "steps_done": 4000000000,
+  "steps_per_sec": 4841294.944695026,
+  "wall_secs": 826.225223973
+}

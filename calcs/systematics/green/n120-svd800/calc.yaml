@@ -1,0 +1,14 @@
+title: '120³, G(τ): svd800'
+status: open
+question: "G(τ) at Γ with τ sampled up to 120 eV⁻¹, normalised by order 0; E₀ and Z from the fit above 60 eV⁻¹ as a check of the fixed-τ values."
+run: ironmc cpu run 120 --svd
+slurm:
+  partition: replica-xeon
+  time: 48:00:00
+blocked_by:
+- tables.replica.n120-svd800
+derived_from: null
+opened_at: 2026-12-24T18:13:02+01:00
+closed_at: null
+outcome: null
+notes: []

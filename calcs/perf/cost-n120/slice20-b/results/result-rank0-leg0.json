@@ -1,0 +1,28 @@
+{
+  "code": "c097df584-dirty+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/perf/cost-n120/slice20-b/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.3805977533018958,
+      "stderr": 0.00029176918092444984
+    },
+    "mean_order": {
+      "mean": 108.4513454075,
+      "stderr": 0.16614361312249074
+    },
+    "sign": {
+      "mean": 0.9300481427506067,
+      "stderr": 0.0014062426833896806
+    },
+    "steps_done": 4000000000,
+    "z": {
+      "mean": 0.04289762837704839,
+      "stderr": 0.0004488455384751524
+    }
+  },
+  "steps_done": 4000000000,
+  "steps_per_sec": 9643722.410124235,
+  "wall_secs": 414.777596232
+}

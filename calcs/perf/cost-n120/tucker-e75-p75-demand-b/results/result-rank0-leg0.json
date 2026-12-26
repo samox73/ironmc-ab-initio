@@ -1,0 +1,28 @@
+{
+  "code": "c097df584-dirty+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/perf/cost-n120/tucker-e75-p75-demand-b/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.3748966298239611,
+      "stderr": 0.0013108686392648014
+    },
+    "mean_order": {
+      "mean": 104.608224625,
+      "stderr": 0.3273140448014106
+    },
+    "sign": {
+      "mean": 0.9319884541755349,
+      "stderr": 0.0030188093447935157
+    },
+    "steps_done": 80000000,
+    "z": {
+      "mean": 0.04467085911576979,
+      "stderr": 0.0017312107088765859
+    }
+  },
+  "steps_done": 80000000,
+  "steps_per_sec": 258538.4150706248,
+  "wall_secs": 309.431772366
+}

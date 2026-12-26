@@ -1,0 +1,18 @@
+{
+  "engine": "cpu-slotmap",
+  "grid": 20,
+  "p_ext": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "svd_rank": 800,
+  "table": "table-n20-r800-f32.rmcvtab",
+  "tucker": {
+    "file": "LiF-tucker-e31-p31.rmctuck",
+    "ranks": [
+      31,
+      31
+    ]
+  }
+}

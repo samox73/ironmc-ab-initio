@@ -1,0 +1,11 @@
+{
+  "job_id": "18298",
+  "submitted_at": "2026-12-26T09:04:39+01:00",
+  "commit": "c097df5",
+  "dirty": false,
+  "config": null,
+  "config_sha256": null,
+  "body": "ironmc bench kernels 120 --threads \"1,40\" --only [tucker-demand:617:725 wannier-native slice-demand:20 svd-demand:800 tucker-demand:75:75 tucker-demand:150:150]",
+  "points": null,
+  "after": null
+}

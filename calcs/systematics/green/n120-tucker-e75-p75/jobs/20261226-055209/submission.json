@@ -1,0 +1,11 @@
+{
+  "job_id": "18291",
+  "submitted_at": "2026-12-26T05:52:09+01:00",
+  "commit": "c097df5",
+  "dirty": false,
+  "config": "config.yaml",
+  "config_sha256": "2527410908db0f849601ae8aabc0749b9c06f3d1f070877ee6b22a407d34e8bd",
+  "body": "ironmc cpu run 120 --svd --tucker datasets/LiF/tucker/LiF-tucker-e75-p75.rmctuck",
+  "points": null,
+  "after": null
+}
