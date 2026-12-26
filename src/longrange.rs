@@ -105,11 +105,7 @@ pub fn g_long_branch(
     project_cartesian_branches(cry, &phonons, &g_long_cart(cry, epw, q), phfreq_cutoff_ev)
 }
 
-pub fn quantized_eigenvectors(
-    cry: &Crystal,
-    phonons: &Phonons,
-    phfreq_cutoff_ev: f64,
-) -> Vec<Cf> {
+pub fn quantized_eigenvectors(cry: &Crystal, phonons: &Phonons, phfreq_cutoff_ev: f64) -> Vec<Cf> {
     let mut out = vec![Cf::new(0.0, 0.0); cry.nmodes * cry.nmodes];
     for nu in 0..cry.nmodes {
         let omega_ry = phonons.omega_thz[nu].abs() / RY_TO_THZ;

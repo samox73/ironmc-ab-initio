@@ -553,24 +553,21 @@ fn align_modes(
         let (na, nb) = (norm(a), norm(b));
         // No long-range part: every basis is as good as the other.
         if na > 1e-12 && nb > 1e-12 {
-            // A reflection that takes a/|a| to e^{−iθ}·b/|b|, times e^{iθ}; θ
-            // makes the scalar product real, which a reflection needs.
+            // A reflection that takes a/|a| to −e^{−iθ}·b/|b|, times −e^{iθ}; θ
+            // makes the scalar product real and positive. With the other sign w
+            // would vanish for a ∥ b, and rounding would be divided by |w|.
             let overlap: Cf = a.iter().zip(b).map(|(a, b)| a.conj() * b).sum();
             let turn = if overlap.norm() > 1e-14 * na * nb {
                 overlap / overlap.norm()
             } else {
                 Cf::new(1.0, 0.0)
             };
-            let w: Vec<Cf> = a.iter().zip(b).map(|(a, b)| a / na - turn.conj() * b / nb).collect();
+            let w: Vec<Cf> = a.iter().zip(b).map(|(a, b)| a / na + turn.conj() * b / nb).collect();
             let w2 = norm(&w).powi(2);
             let apply = |column: &mut [Cf]| {
-                if w2 > 1e-28 {
-                    let along: Cf =
-                        w.iter().zip(column.iter()).map(|(w, x)| w.conj() * x).sum::<Cf>() * 2.0
-                            / w2;
-                    column.iter_mut().zip(&w).for_each(|(x, w)| *x -= along * w);
-                }
-                column.iter_mut().for_each(|x| *x *= turn);
+                let along: Cf =
+                    w.iter().zip(column.iter()).map(|(w, x)| w.conj() * x).sum::<Cf>() * 2.0 / w2;
+                column.iter_mut().zip(&w).for_each(|(x, w)| *x = (along * w - *x) * turn);
             };
             apply(&mut long[start..end]);
             for a in 0..nm {
@@ -871,6 +868,19 @@ mod tests {
                 (1..3).map(|nu| e[nu * nm + ab / nm] * e[nu * nm + ab % nm].conj()).sum()
             };
             assert!((pair(&new) - pair(&old)).norm() < 1e-12);
+        }
+        // Bases that differ only by rounding stay equal to rounding.
+        for angle in [0.0, 1e-13, 1e-12, 1e-10, 1e-7] {
+            let mut near = old.clone();
+            for a in 0..nm {
+                let (p, r) = (old[nm + a], old[2 * nm + a]);
+                (near[nm + a], near[2 * nm + a]) = (p + angle * r, r - angle * p);
+            }
+            let mut long = project(&near);
+            assert!(align_modes(&omega, &omega, &target, &mut long, &mut near));
+            for (a, b) in long.iter().chain(&project(&near)).zip(target.iter().cycle()) {
+                assert!((a - b).norm() < 1e-13 + 10.0 * angle * angle, "angle {angle}: {a} {b}");
+            }
         }
         // Another frequency or another strength is an error.
         let shifted = omega.map(|w| w + 1e-4);

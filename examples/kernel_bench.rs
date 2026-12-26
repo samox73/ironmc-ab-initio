@@ -75,7 +75,9 @@ fn random64(len: usize) -> Vec<Complex64> {
 }
 
 fn lif(rel: &str) -> PathBuf {
-    PathBuf::from(std::env::var("IRONMC_DATA_ROOT").unwrap_or_default()).join("datasets/LiF").join(rel)
+    PathBuf::from(std::env::var("IRONMC_DATA_ROOT").unwrap_or_default())
+        .join("datasets/LiF")
+        .join(rel)
 }
 
 /// A table with random eigenvectors and, for `components` > 0, SVD arrays.
@@ -98,7 +100,13 @@ fn base(grid_n: usize, components: usize) -> VertexTable {
     }
 }
 
-fn time(threads: &[usize], seconds: f64, name: &str, table: &VertexTable, kernel: &dyn ShortVertex) {
+fn time(
+    threads: &[usize],
+    seconds: f64,
+    name: &str,
+    table: &VertexTable,
+    kernel: &dyn ShortVertex,
+) {
     let (len, nm) = (table.len(), table.nmodes);
     let bytes = kernel.bytes() + table.s.len() * len * (1 + nm) * size_of::<C32>();
     print!("{name:<24} {:>9} {:>9.2}", bytes / len, bytes as f64 / 2_f64.powi(30));
@@ -268,13 +276,8 @@ fn check_command(args: &[String]) -> Result<()> {
     };
     for path in factors {
         if path == "svd" {
-            let epmat = EpmatWp::read(
-                lif("out/LiF.epmatwp"),
-                epw.nbnd,
-                epw.nrr_k,
-                epw.nmodes,
-                epw.nrr_g,
-            )?;
+            let epmat =
+                EpmatWp::read(lif("out/LiF.epmatwp"), epw.nbnd, epw.nrr_k, epw.nmodes, epw.nrr_g)?;
             let svd = EphSvd::compress_global(&epmat, DEFAULT_TOL, MAX_RANK, table.s.len());
             let start = Instant::now();
             let kernel = NativeSvd::build(&svd, &wigner, &table, evec.clone());
