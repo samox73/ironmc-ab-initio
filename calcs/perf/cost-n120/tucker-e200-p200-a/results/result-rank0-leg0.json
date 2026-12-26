@@ -1,0 +1,28 @@
+{
+  "code": "d31858ed7-dirty+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/perf/cost-n120/tucker-e200-p200-a/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.3777270147504443,
+      "stderr": 0.0003063413790549196
+    },
+    "mean_order": {
+      "mean": 108.613563345,
+      "stderr": 0.18483269163028004
+    },
+    "sign": {
+      "mean": 0.9264081607944642,
+      "stderr": 0.0025676329376479582
+    },
+    "steps_done": 4000000000,
+    "z": {
+      "mean": 0.04228053716749526,
+      "stderr": 0.00046758220809719434
+    }
+  },
+  "steps_done": 4000000000,
+  "steps_per_sec": 8013498.194040089,
+  "wall_secs": 499.157783922
+}
