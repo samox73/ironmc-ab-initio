@@ -1,0 +1,28 @@
+{
+  "code": "6f5da8172-dirty+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-grid/n20-raw-mcp-r64/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.24965566251475177,
+      "stderr": 0.000036468863070752247
+    },
+    "mean_order": {
+      "mean": 76.02012032125,
+      "stderr": 0.04070919531174617
+    },
+    "sign": {
+      "mean": 0.9372021880729077,
+      "stderr": 0.0004399544677469016
+    },
+    "steps_done": 96000000000,
+    "z": {
+      "mean": 0.22738352611262083,
+      "stderr": 0.0004099114878342292
+    }
+  },
+  "steps_done": 96000000000,
+  "steps_per_sec": 16059241.410032814,
+  "wall_secs": 5977.866422758
+}
