@@ -10,7 +10,7 @@ use rmc_ab_initio::eph_svd::{DEFAULT_TOL, EphSvd, MAX_RANK};
 use rmc_ab_initio::epw::{Crystal, EpmatWp, EpwData, Wigner};
 use rmc_ab_initio::factors::{
     FactorModel, NativeSvd, NativeTucker, PreTucker, ShortVertex, TuckerFactors,
-    phonon_eigenvectors, phonon_modes,
+    phonon_eigenvectors,
 };
 use rmc_ab_initio::fitted::{FittedTable, SharedFit};
 use rmc_ab_initio::flat::FlatDiagram;
@@ -926,7 +926,7 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         let rank = table.s.len();
         (table, rank)
     };
-    let mut table = Arc::new(table);
+    let table = Arc::new(table);
     let raw_fit = match &mcp_path {
         Some(path) if raw_mcp => Some(RawMcp::load(path)?),
         _ => None,
@@ -979,14 +979,7 @@ fn run_cpu_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
         let (epw, started) = (epw?, Instant::now());
         let crystal = Crystal::read(dataset.join("crystal.fmt"))?;
         let wigner = Wigner::read(dataset.join("wigner.fmt"))?;
-        // The short part is made from these eigenvectors here, so the long part
-        // comes from them too. Only a fitted SVD is stored per branch, in the
-        // basis of the table.
-        let (evec, long) = phonon_modes(&epw, &crystal, &wigner, &table)?;
-        let per_branch = fitted_path.as_ref().is_some_and(FittedTable::is_per_branch);
-        if !per_branch {
-            Arc::make_mut(&mut table).long_ev = long;
-        }
+        let evec = phonon_eigenvectors(&epw, &crystal, &wigner, &table)?;
         let base = AbInitioModel::new(table.clone());
         fn kernel<S: ShortVertex + 'static>(base: AbInitioModel, s: S) -> (Arc<dyn Model>, usize) {
             let bytes = s.bytes();
