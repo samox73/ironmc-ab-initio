@@ -864,7 +864,7 @@ Goal: compare the four representations of the short-range vertex in accuracy, co
 **Z, slice-wise SVD, raw MCP runs repaired, bias on larger grids (2026-12-25).**
 
 - Bias on 12³ / 20³ / 40³ / 60³ / 80³ (`systematics.compare-grid`), errors 0.04 to 0.09 meV: SVD 800 -0.43 / -0.57 / -0.65 / -0.60 / -0.45 meV; fitted MCP 32 -0.50 / -0.12 / -0.77 / -0.09 / -0.60 meV. Both below 1 meV everywhere. The SVD bias does not depend on the grid; the scatter of MCP is larger than its errors, reason open.
-- Quasiparticle weight in fixed-τ runs: sign-weighted share of [3τ/8, 5τ/8] without a phonon arc (framework, branch `feat/mid-time-z`; `z` in the reports, `bare_sum` in `batches.h5`). Holstein test 0.6980 ± 0.0009, exact 0.6977. The dump format is now version 2; version 1 is still read. Not measured in earlier runs.
+- Quasiparticle weight in fixed-τ runs: sign-weighted share of [3τ/8, 5τ/8] without a phonon arc (framework, merged 2026-12-26; `z` in the reports, `bare_sum` in `batches.h5`). Holstein test 0.6980 ± 0.0009, exact 0.6977. The dump format is now version 2; version 1 is still read. Not measured in earlier runs.
 - `ironmc tables build --slices <r>`: slice-wise SVD (96 slices, equal rank). Squared tensor error 0.0080 at rank 20 (1920 components); our SVD has 0.0064 with 800 components. After the change the production table on 8³ is byte-identical.
 - 17 raw MCP runs had failed: phonon branches of equal frequency come out rotated on another processor. Fixed in `phonon_modes`: short and long part use the same eigenvectors.
 - New calculations: `systematics.compare-slices` (slice-wise SVD at six ranks and three more references on 12³), 15 more vertices or references in `systematics.compare-grid.n20-*` (candidate ranks and their neighbours), tables in `tables.compare`.
@@ -889,3 +889,5 @@ Goal: compare the four representations of the short-range vertex in accuracy, co
 - The uncompressed kernel without tables is as fast in single as in double precision (660 and 634 evaluations/s), so the earlier gains were not inflated.
 - Raw MCP 64: bias +0.77 (20³) and +1.09 ± 0.09 meV (120³), misses the bar.
 - One kernel job was moved to `si` as well. Cost jobs are now pinned with `scontrol update jobid=<id> nodelist=spoodie05`.
+- Z estimator validated and merged into the framework (PR 6): Fröhlich polaron α = 1 and 2 agree with Z from the self-energy (0.5918 against 0.5925 ± 0.0008; 0.3300 against 0.3274 ± 0.0029), error bars agree with the scatter of 8 seeds. The reference energies of the old Fröhlich test were wrong (α = 1: -1.013, correct -1.0167) and are corrected.
+- `notebooks/vertex-compression-report.ipynb`: report with all results of the compression study, read from `calcs/`.
