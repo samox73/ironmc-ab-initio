@@ -593,7 +593,7 @@ $n$ & $\varepsilon$ & $12$ & $20$ & $40$ & $60$ & $80$ & $100$ & $120$ \\\hline
 uncompressed, $E_{0}$ & $0$ & $-174.03$ & $-250.43$ & $-324.78$ & $-351.10$ & $-364.45$ & $-372.54$ & $-377.87$ \\
 statistical error & & $0.01$ & $0.02$ & $0.06$ & $0.06$ & $0.06$ & $0.06$ & $0.07$ \\\hline
 SVD $800$ & $0.0064$ & $-0.42$ & $-0.61$ & $-0.65$ & $-0.60$ & $-0.45$ & $-0.50$ & $-0.46$ \\
-fitted MCP $32$ & & $-0.50$ & $-0.17$ & $-0.77$ & $-0.09$ & $-0.60$ & & $-0.62$ \\
+fitted MCP $32$ & & $-0.50$ & $-0.17$ & $-0.77$ & $-0.09$ & $-0.60$ & $+0.14$ & $-0.62$ \\
 Tucker $75$ & $0.0081$ & $+3.22$ & $+3.05$ & & & & $+3.12$ & $+3.12$ \\
 Tucker $150$ & $0.0039$ & $-0.43$ & $-1.16$ & & & & $-1.24$ & $-1.33$ \\
 Tucker $200$ & $0.0030$ & $+0.44$ & $+0.19$ & & & & & $+0.09$ \\
@@ -603,7 +603,7 @@ slice-wise SVD $20$ & $0.0080$ & $-1.81$ & $-2.32$ & & & & $-2.31$ & $-2.37$ \\
 The bias of the raw forms (SVD, Tucker) hardly changes with the grid: from $n=20$ on it is constant within errors, although $E_{0}$ falls by another $127$~meV. A bias measured at $n=20$ therefore holds at $n=120$. From $n=12$ to $20$ it still moves by up to $0.7$~meV, so $n=12$ is too coarse to choose a rank: Tucker $150$ passes the bar of $1$~meV there and fails on all larger grids. The bias of the fitted MCP jumps between $-0.1$ and $-0.8$~meV, more than its errors; the next paragraph gives the reason.
 
 \paragraph{Why the bias of the fitted MCP jumps between grids (2026-12-26).}
-The electron factors come from the fit. The phonon factors are solved by least squares for every $\qv$, on a subgrid of $m^{3}$ electron momenta that must divide the grid. By default the builder takes the smallest divisor $m\ge8$ of $n$: $m=8$ for $n=40$, $80$ and $120$, $m=10$ for $n=20$, $60$ and $100$. The biases fall into two groups accordingly: $-0.77$, $-0.60$, $-0.62$ and $-0.17$, $-0.09$~meV. Test with tables solved at $m=10$ (\texttt{tables mcp --k-grid 10}); the value expected before the runs was $-0.15$~meV:
+The electron factors come from the fit. The phonon factors are solved by least squares for every $\qv$, on a subgrid of $m^{3}$ electron momenta that must divide the grid. By default the builder takes the smallest divisor $m\ge8$ of $n$: $m=8$ for $n=40$, $80$ and $120$, $m=10$ for $n=20$, $60$ and $100$. The biases fall into two groups accordingly: $-0.77$, $-0.60$, $-0.62$ and $-0.17$, $-0.09$, $+0.14$~meV. Test with tables solved at $m=10$ (\texttt{tables mcp --k-grid 10}); the value expected before the runs was $-0.15$~meV:
 \begin{center}
 \begin{tabular}{rrr}
 $n$ & bias, $m=8$ [meV] & bias, $m=10$ [meV] \\\hline
