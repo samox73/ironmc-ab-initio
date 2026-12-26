@@ -578,7 +578,10 @@ fn align_modes(
         }
         start = end;
     }
-    long.iter().zip(target).all(|(new, old)| (new - old).norm() <= 1e-9 + 2e-6 * old.norm())
+    // The eigensolver may leave ~1e-6 of one mode in its neighbour. A mode that
+    // does not couple then carries up to ~2e-8 eV in one table and 0 in another
+    // (5 of the 1.7 million momenta at n = 120).
+    long.iter().zip(target).all(|(new, old)| (new - old).norm() <= 1e-7 + 2e-6 * old.norm())
 }
 
 impl NativeSvd {
