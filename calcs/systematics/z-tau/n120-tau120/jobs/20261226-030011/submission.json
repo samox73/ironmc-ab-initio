@@ -1,0 +1,11 @@
+{
+  "job_id": "18237",
+  "submitted_at": "2026-12-26T03:00:11+01:00",
+  "commit": "a6842fe",
+  "dirty": false,
+  "config": "config.yaml",
+  "config_sha256": "5420959aa49ae184756c821d214fd9c1ab61d43c7339da875984e642892a43d7",
+  "body": "ironmc cpu run 120",
+  "points": null,
+  "after": null
+}

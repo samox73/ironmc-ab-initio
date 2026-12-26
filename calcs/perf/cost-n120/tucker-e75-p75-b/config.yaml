@@ -10,8 +10,8 @@ max_order: 256
 tau_fit: 120.0
 seed: 519
 chains: 40
-max_steps: 300000000
-warmup_steps: 3000000
+max_steps: 100000000
+warmup_steps: 400000
 steps_per_cycle: 10
 n_batches: 20
 fixed_tau: true

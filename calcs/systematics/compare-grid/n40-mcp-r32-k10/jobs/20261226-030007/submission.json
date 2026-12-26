@@ -1,0 +1,11 @@
+{
+  "job_id": "18234",
+  "submitted_at": "2026-12-26T03:00:08+01:00",
+  "commit": "a6842fe",
+  "dirty": false,
+  "config": "config.yaml",
+  "config_sha256": "f08b9a2267cc7f7b4abe8259ce98b58967071fa240ae59f94e72e9d1c0855aab",
+  "body": "ironmc cpu run 40 --mcp datasets/LiF/table-n40-mcp-s24-r32-k10.rmcmcp",
+  "points": null,
+  "after": "18232"
+}
