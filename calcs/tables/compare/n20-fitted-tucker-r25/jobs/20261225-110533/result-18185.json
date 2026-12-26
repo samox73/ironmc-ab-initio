@@ -1,0 +1,7 @@
+{
+  "table": "datasets/LiF/table-n20-fitted-tucker-r25.rmcfitted",
+  "report": [
+    "wrote datasets/LiF/table-n20-fitted-tucker-r25.rmcfitted in 17 s",
+    "relative error of the short-range vertex against the direct Wannier sum, 256 x 32 random momentum pairs: 0.0470"
+  ]
+}

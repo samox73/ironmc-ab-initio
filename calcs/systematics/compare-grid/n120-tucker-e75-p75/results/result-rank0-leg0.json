@@ -1,0 +1,28 @@
+{
+  "code": "cb6775a28+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-grid/n120-tucker-e75-p75/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.37474773703451364,
+      "stderr": 0.00006601818170166271
+    },
+    "mean_order": {
+      "mean": 106.77189319645834,
+      "stderr": 0.05456859273678353
+    },
+    "sign": {
+      "mean": 0.9239017408066827,
+      "stderr": 0.00047522198952715006
+    },
+    "steps_done": 96000000000,
+    "z": {
+      "mean": 0.04456630842877907,
+      "stderr": 0.00011559371109366484
+    }
+  },
+  "steps_done": 96000000000,
+  "steps_per_sec": 9752844.56672713,
+  "wall_secs": 9843.282064344
+}

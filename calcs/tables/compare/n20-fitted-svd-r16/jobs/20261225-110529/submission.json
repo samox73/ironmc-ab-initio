@@ -1,0 +1,11 @@
+{
+  "job_id": "18182",
+  "submitted_at": "2026-12-25T11:05:30+01:00",
+  "commit": "cb6775a",
+  "dirty": false,
+  "config": null,
+  "config_sha256": null,
+  "body": "ironmc tables mcp 20 --fit datasets/LiF/shared-fits/svd-n12-s24-r16.npz --out datasets/LiF/table-n20-fitted-svd-r16.rmcfitted",
+  "points": null,
+  "after": null
+}

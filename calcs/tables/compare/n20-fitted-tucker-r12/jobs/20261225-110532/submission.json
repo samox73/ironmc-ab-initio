@@ -1,0 +1,11 @@
+{
+  "job_id": "18184",
+  "submitted_at": "2026-12-25T11:05:33+01:00",
+  "commit": "cb6775a",
+  "dirty": false,
+  "config": null,
+  "config_sha256": null,
+  "body": "ironmc tables mcp 20 --fit calcs/fits/compare-n12-replica/svd-r32-r64-tucker-r12/results/tucker-r12-seed0.npz --out datasets/LiF/table-n20-fitted-tucker-r12.rmcfitted",
+  "points": null,
+  "after": null
+}

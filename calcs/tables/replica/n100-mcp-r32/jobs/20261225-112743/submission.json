@@ -1,0 +1,11 @@
+{
+  "job_id": "18211",
+  "submitted_at": "2026-12-25T11:27:43+01:00",
+  "commit": "cb6775a",
+  "dirty": true,
+  "config": null,
+  "config_sha256": null,
+  "body": "ironmc tables mcp 100 --out datasets/LiF/table-n100-mcp-s24-r32.rmcmcp",
+  "points": null,
+  "after": "18210"
+}

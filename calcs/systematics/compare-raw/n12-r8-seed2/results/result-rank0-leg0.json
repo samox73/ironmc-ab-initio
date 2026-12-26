@@ -1,0 +1,28 @@
+{
+  "code": "cb6775a28+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-raw/n12-r8-seed2/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.18222742601644853,
+      "stderr": 0.000028936554284761138
+    },
+    "mean_order": {
+      "mean": 52.17352073832493,
+      "stderr": 0.027700136486046356
+    },
+    "sign": {
+      "mean": 0.9210212861810614,
+      "stderr": 0.00038001547680957597
+    },
+    "steps_done": 51200000016,
+    "z": {
+      "mean": 0.5534307764158196,
+      "stderr": 0.0005957914726095387
+    }
+  },
+  "steps_done": 51200000016,
+  "steps_per_sec": 20018425.64971522,
+  "wall_secs": 2557.643688465
+}

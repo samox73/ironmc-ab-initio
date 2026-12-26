@@ -1,0 +1,12 @@
+{
+  "engine": "cpu-slotmap",
+  "fitted": "table-n20-fitted-svd-r16.rmcfitted",
+  "grid": 20,
+  "p_ext": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "svd_rank": 800,
+  "table": "table-n20-r800-f32.rmcvtab"
+}
