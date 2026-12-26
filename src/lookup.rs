@@ -79,12 +79,14 @@ impl LookupModel {
         }
         let (table, nm) = (&self.table, self.table.nmodes);
         let part = |b: &[u8]| f64::from_le_bytes(b.try_into().unwrap());
-        self.g.par_iter_mut().zip(bytes.par_chunks_exact(16)).enumerate().for_each(|(i, (g, b))| {
-            // Modes below the cutoff must have a zero vertex (`Model::phonon_frequency_cutoff`).
-            if table.phonon_ev[i % (table.len() * nm)] > table.phfreq_cutoff_ev {
-                *g += Complex64::new(part(&b[..8]), part(&b[8..]));
-            }
-        });
+        self.g.par_iter_mut().zip(bytes.par_chunks_exact(16)).enumerate().for_each(
+            |(i, (g, b))| {
+                // Modes below the cutoff must have a zero vertex (`Model::phonon_frequency_cutoff`).
+                if table.phonon_ev[i % (table.len() * nm)] > table.phfreq_cutoff_ev {
+                    *g += Complex64::new(part(&b[..8]), part(&b[8..]));
+                }
+            },
+        );
         if !self.g.par_iter().all(|g| g.is_finite()) {
             return Err(format!("{} holds values that are not finite", path.display()));
         }
