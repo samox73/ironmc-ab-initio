@@ -875,3 +875,13 @@ Goal: compare the four representations of the short-range vertex in accuracy, co
 - Short and long range: the energy is not a sum of two parts. Second order on 20³: g_S alone -20.9, g_L alone -175.7, both -206.9 meV, so -10.2 meV belong to neither. No separate runs.
 - New calculations: `systematics.compare-grid.n100-*` and `n120-*` (uncompressed, SVD 800, slice-wise SVD 20, Tucker 75 and 150, fitted MCP 32; all with Z), their tables in `tables.replica`, `perf.kernels-tables`, 18 runs in `perf.cost-n120` with and without tables.
 - Rule for the cost runs unchanged: predicted rates are written down after `perf.kernels-tables` and before `perf.cost-n120`.
+
+**100³ and 120³, rank ladders on two grids, cause of the MCP bias (2026-12-26).**
+
+- Bias at 120³ (error 0.09 meV): SVD 800 -0.46, slice-wise SVD 20 -2.37, Tucker 75 +3.12, Tucker 150 -1.33, Tucker 200 +0.09, fitted MCP 32 -0.62 meV. For the raw forms it is the same from 20³ on. E₀ uncompressed -372.54 (100³) and -377.87 ± 0.07 meV (120³).
+- Ladders on 12³ and 20³ cross zero and leave it again (slice-wise SVD 12, Tucker 53): cancellations, visible in the mean order or the sign. Tucker 150 and fitted Tucker 25 and 49 passed the bar on 12³ and fail on 20³. 12³ is too coarse to choose a rank.
+- Fitted MCP 32: the bias depends on the subgrid of m³ electron momenta on which the phonon factors are solved. With m = 8 it is -0.6 to -0.8 meV, with m = 10 between -0.2 and 0.0 (40³ -0.77 → -0.16, 120³ -0.62 → +0.01 ± 0.09). `ironmc tables mcp --k-grid 10`. Open decision: make at least 10 the default and rebuild the 120³ table.
+- Z at 120³, τ = 240: 0.0423 uncompressed; compression changes it by +0.4 % (slice-wise SVD 20) to +5.4 % (Tucker 75). E₀ is converged in τ (240 → 480: -0.04 ± 0.09 meV), Z is not (-2.5 %).
+- G(τ) from runs with sampled τ (`systematics.green`): ratios to the uncompressed one follow the biases.
+- Two fixes in `align_modes`: the reflection lost digits when both bases were almost equal; the check now allows 1e-7 eV, because the eigensolver mixes neighbouring modes by about 1e-6. Both only stopped programs, no finished result is wrong.
+- `perf.cost-n120.tucker-e75-p75-b` ran on node `si` instead of `spoodie05` (reason unknown) and is not used; repeated as `-c`.

@@ -600,7 +600,18 @@ Tucker $200$ & $0.0030$ & $+0.44$ & $+0.19$ & & & & & $+0.09$ \\
 slice-wise SVD $20$ & $0.0080$ & $-1.81$ & $-2.32$ & & & & $-2.31$ & $-2.37$ \\
 \end{tabular}
 \end{center}
-The bias of the raw forms (SVD, Tucker) hardly changes with the grid: from $n=20$ on it is constant within errors, although $E_{0}$ falls by another $127$~meV. A bias measured at $n=20$ therefore holds at $n=120$. From $n=12$ to $20$ it still moves by up to $0.7$~meV, so $n=12$ is too coarse to choose a rank: Tucker $150$ passes the bar of $1$~meV there and fails on all larger grids. The bias of the fitted MCP jumps between $-0.1$ and $-0.8$~meV, more than its errors; the reason is discussed below.
+The bias of the raw forms (SVD, Tucker) hardly changes with the grid: from $n=20$ on it is constant within errors, although $E_{0}$ falls by another $127$~meV. A bias measured at $n=20$ therefore holds at $n=120$. From $n=12$ to $20$ it still moves by up to $0.7$~meV, so $n=12$ is too coarse to choose a rank: Tucker $150$ passes the bar of $1$~meV there and fails on all larger grids. The bias of the fitted MCP jumps between $-0.1$ and $-0.8$~meV, more than its errors; the next paragraph gives the reason.
+
+\paragraph{Why the bias of the fitted MCP jumps between grids (2026-12-26).}
+The electron factors come from the fit. The phonon factors are solved by least squares for every $\qv$, on a subgrid of $m^{3}$ electron momenta that must divide the grid. By default the builder takes the smallest divisor $m\ge8$ of $n$: $m=8$ for $n=40$, $80$ and $120$, $m=10$ for $n=20$, $60$ and $100$. The biases fall into two groups accordingly: $-0.77$, $-0.60$, $-0.62$ and $-0.17$, $-0.09$~meV. Test with tables solved at $m=10$ (\texttt{tables mcp --k-grid 10}); the value expected before the runs was $-0.15$~meV:
+\begin{center}
+\begin{tabular}{rrr}
+$n$ & bias, $m=8$ [meV] & bias, $m=10$ [meV] \\\hline
+$40$ & $-0.77\pm0.08$ & $-0.16\pm0.08$ \\
+$120$ & $-0.62\pm0.09$ & $+0.01\pm0.09$ \\
+\end{tabular}
+\end{center}
+So the subgrid was the cause: the $512$ momenta of $m=8$, for $64$ unknowns per branch, do not represent all $\kv$ well enough. With $m=10$ the bias is not resolved at $n=120$. Size and speed of the table do not depend on $m$, only the build takes longer. Not explained by this: $-0.50\pm0.03$~meV at $n=12$, where all momenta of the grid are used ($m=12$). The default is unchanged so far; proposal: $m\ge10$.
 
 \paragraph{Ranks: a single good rank proves nothing (2026-12-26).}
 Bias in meV over the rank, same runs and \texttt{systematics.compare-slices}:
