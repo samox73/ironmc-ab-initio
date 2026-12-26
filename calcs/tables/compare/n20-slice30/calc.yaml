@@ -1,0 +1,13 @@
+title: '20³: slice-wise SVD, 30 components per slice'
+status: open
+question: "See the tables on 12³."
+run: ironmc tables build 20 --slices 30 --out datasets/LiF/table-n20-slice30-f32.rmcvtab
+slurm:
+  partition: replica-xeon
+  time: 04:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-25T11:00:00+01:00
+closed_at: null
+outcome: null
+notes: []
