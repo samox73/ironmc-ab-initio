@@ -637,6 +637,23 @@ The factor $2$ for Tucker is there because the Wigner--Seitz weights of $\mathbf
 
 Checks: on a random tensor each kernel equals the lattice sum written out term by term; on $8^{3}$ runs with and without tables have the same mean order in every digit and energies equal within $10^{-7}$~eV (both SVDs, Tucker $75$, raw MCP $8$). Rates at $n=120$ are open (\texttt{perf.kernels-tables}, \texttt{perf.cost-n120}).
 
+\paragraph{Kernel rates with and without tables, and predicted step rates (2026-12-26, before the runs).}
+\texttt{perf.kernels-tables} on spoodie05 (2$\times$ Xeon Gold 6248), $n=120$, random momenta. Rates in evaluations/s. The last two columns are the step rates predicted from $40/(T_{\mathrm{rest}}+e\,t_{\mathrm{eval}})$ with $e=0.18$ evaluations per step, $t_{\mathrm{eval}}$ the time of one evaluation with $40$ threads and $T_{\mathrm{rest}}=2.2~\mu$s, taken from the MCP and SVD runs on the EPYC nodes ($24$ chains, $1.11$ and $1.02\times10^{7}$ steps/s), so not measured on this processor.
+\begin{center}
+\begin{tabular}{lrrrrrr}
+ & \multicolumn{2}{c}{without tables} & \multicolumn{2}{c}{with tables} & \multicolumn{2}{c}{predicted steps/s} \\
+form & $1$ thread & $40$ & $1$ thread & $40$ & without & with \\\hline
+uncompressed & $21.5$ & $6.3\times10^{2}$ & $7.3\times10^{4}$ & $1.0\times10^{6}$ & $3.5\times10^{3}$ & $4.3\times10^{6}$ \\
+slice-wise SVD, $20$ & $6.3\times10^{2}$ & $1.9\times10^{4}$ & $2.5\times10^{5}$ & $3.3\times10^{6}$ & $1.0\times10^{5}$ & $9.1\times10^{6}$ \\
+SVD $800$ & $3.2\times10^{2}$ & $9.7\times10^{3}$ & $6.3\times10^{5}$ & $7.2\times10^{6}$ & $5.4\times10^{4}$ & $1.25\times10^{7}$ \\
+Tucker $75$ & $1.9\times10^{3}$ & $5.4\times10^{4}$ & $3.6\times10^{5}$ & $5.7\times10^{6}$ & $3.0\times10^{5}$ & $1.16\times10^{7}$ \\
+Tucker $150$ & $5.8\times10^{2}$ & $1.6\times10^{4}$ & $2.0\times10^{5}$ & $3.1\times10^{6}$ & $8.7\times10^{4}$ & $8.9\times10^{6}$ \\
+raw MCP $64$ & $1.5\times10^{3}$ & $4.5\times10^{4}$ & $1.5\times10^{6}$ & $1.8\times10^{7}$ & $2.5\times10^{5}$ & $1.55\times10^{7}$ \\
+fitted MCP $32$ & & & $1.5\times10^{6}$ & $3.9\times10^{7}$ & & $1.68\times10^{7}$ \\
+\end{tabular}
+\end{center}
+At equal tensor error Tucker $75$ evaluates $2.9$ times faster than the slice-wise SVD at rank $20$ without tables and $1.8$ times faster with tables ($40$ threads). Tucker $150$ costs about the same as that SVD in both cases ($0.84$ and $0.96$ of its rate), as expected from the counts.
+
 \paragraph{The energy is not a sum of a short-range and a long-range part (2026-12-25).}
 The vertex is a sum, $g=g_{S}+g_{L}$, but the energy is not linear in it. Already in second order $\lvert g_{S}+g_{L}\rvert^{2}=\lvert g_{S}\rvert^{2}+\lvert g_{L}\rvert^{2}+2\,\mathrm{Re}\,g_{S}^{*}g_{L}$, and every higher order mixes the two further. Second-order energy at $\Gamma$ in meV:
 \begin{center}
