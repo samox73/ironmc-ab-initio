@@ -1,0 +1,28 @@
+{
+  "code": "a6842fef9+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/perf/cost-n120/full-a/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.37782379345986356,
+      "stderr": 0.0002996933231563232
+    },
+    "mean_order": {
+      "mean": 108.292660025,
+      "stderr": 0.18583646590092778
+    },
+    "sign": {
+      "mean": 0.9373078567724258,
+      "stderr": 0.00097781143561936
+    },
+    "steps_done": 4000000000,
+    "z": {
+      "mean": 0.04256424486507577,
+      "stderr": 0.0004746886284928342
+    }
+  },
+  "steps_done": 4000000000,
+  "steps_per_sec": 5308487.717497295,
+  "wall_secs": 753.510267494
+}

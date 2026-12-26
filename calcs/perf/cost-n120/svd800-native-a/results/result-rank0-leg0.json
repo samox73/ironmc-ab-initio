@@ -1,0 +1,28 @@
+{
+  "code": "033b448f7+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/perf/cost-n120/svd800-native-a/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.3783322309738662,
+      "stderr": 0.0003023010424348006
+    },
+    "mean_order": {
+      "mean": 107.80367741,
+      "stderr": 0.1686717900321378
+    },
+    "sign": {
+      "mean": 0.9381688855979415,
+      "stderr": 0.0010751106884766444
+    },
+    "steps_done": 4000000000,
+    "z": {
+      "mean": 0.04337355033781017,
+      "stderr": 0.0004576039052837927
+    }
+  },
+  "steps_done": 4000000000,
+  "steps_per_sec": 7563502.35573712,
+  "wall_secs": 528.855523786
+}

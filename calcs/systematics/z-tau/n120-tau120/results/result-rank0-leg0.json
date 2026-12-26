@@ -1,0 +1,28 @@
+{
+  "code": "a6842fef9+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/z-tau/n120-tau120/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.37820510666506435,
+      "stderr": 0.000052956321375902276
+    },
+    "mean_order": {
+      "mean": 51.11056241427083,
+      "stderr": 0.01815950150422091
+    },
+    "sign": {
+      "mean": 0.9680339368594193,
+      "stderr": 0.0002617412793035638
+    },
+    "steps_done": 96000000000,
+    "z": {
+      "mean": 0.047396952950937495,
+      "stderr": 0.00008298094001171512
+    }
+  },
+  "steps_done": 96000000000,
+  "steps_per_sec": 15791563.553161772,
+  "wall_secs": 6079.195367629
+}

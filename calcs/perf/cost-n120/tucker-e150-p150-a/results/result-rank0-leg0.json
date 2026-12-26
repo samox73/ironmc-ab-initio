@@ -1,0 +1,28 @@
+{
+  "code": "033b448f7+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/perf/cost-n120/tucker-e150-p150-a/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.3795995119377279,
+      "stderr": 0.0002971161452289656
+    },
+    "mean_order": {
+      "mean": 108.9105938475,
+      "stderr": 0.1778450050194325
+    },
+    "sign": {
+      "mean": 0.9320998318847838,
+      "stderr": 0.0015724972974856084
+    },
+    "steps_done": 4000000000,
+    "z": {
+      "mean": 0.041108765240054565,
+      "stderr": 0.00048474572481901733
+    }
+  },
+  "steps_done": 4000000000,
+  "steps_per_sec": 8242697.369135197,
+  "wall_secs": 485.278037136
+}

@@ -1,0 +1,28 @@
+{
+  "code": "033b448f7+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/perf/cost-n120/mcp-r32-a/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.3787008510243061,
+      "stderr": 0.00027929156155371686
+    },
+    "mean_order": {
+      "mean": 108.873437525,
+      "stderr": 0.18388796037830563
+    },
+    "sign": {
+      "mean": 0.9289340531084407,
+      "stderr": 0.001882343261112382
+    },
+    "steps_done": 4000000000,
+    "z": {
+      "mean": 0.04014140125045827,
+      "stderr": 0.00048473870750214256
+    }
+  },
+  "steps_done": 4000000000,
+  "steps_per_sec": 11303383.827103961,
+  "wall_secs": 353.876331299
+}

@@ -1,0 +1,11 @@
+{
+  "engine": "cpu-slotmap",
+  "grid": 20,
+  "p_ext": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "svd_rank": 1152,
+  "table": "table-n20-slice12-f32.rmcvtab"
+}
