@@ -1,0 +1,14 @@
+title: '120³: Z at τ = 480 eV⁻¹'
+status: open
+question: "Is Z at τ = 240 free of the ends of the diagram? The window for Z starts 3τ/8 from each end. Fitted MCP 32, same steps as at τ = 240."
+run: ironmc cpu run 120
+slurm:
+  partition: replica-epyc
+  time: 48:00:00
+blocked_by:
+- tables.replica.n120-mcp-r32
+derived_from: null
+opened_at: 2026-12-25T11:00:00+01:00
+closed_at: null
+outcome: null
+notes: []

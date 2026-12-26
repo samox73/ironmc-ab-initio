@@ -1,7 +1,7 @@
-title: 'Step rate at 120³: raw MCP 32, without tables, run a'
+title: 'Step rate at 120³: raw MCP 64, without tables, run a'
 status: open
 question: "Steps per second and memory on spoodie05, 40 chains. Only the rate counts; the run is too short for an energy."
-run: ironmc cpu run 120 --mcp datasets/LiF/mcp-fits/raw-r32-seed0.rmcraw --on-demand
+run: ironmc cpu run 120 --mcp datasets/LiF/mcp-fits/raw-r64-seed0.rmcraw --on-demand
 slurm:
   partition: spoodie05
   time: 24:00:00

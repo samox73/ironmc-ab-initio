@@ -1,0 +1,14 @@
+title: '40³: MCP table, phonon factors solved on 10³ electron momenta'
+status: open
+question: "The default is 8³ on this grid. On the grids where it is 10³ the bias of E₀ is smaller."
+run: ironmc tables mcp 40 --k-grid 10 --out datasets/LiF/table-n40-mcp-s24-r32-k10.rmcmcp
+slurm:
+  partition: replica-xeon
+  time: 24:00:00
+blocked_by:
+- tables.replica.n40-svd800
+derived_from: null
+opened_at: 2026-12-25T11:00:00+01:00
+closed_at: null
+outcome: null
+notes: []

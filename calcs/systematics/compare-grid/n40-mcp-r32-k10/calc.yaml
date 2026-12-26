@@ -1,0 +1,14 @@
+title: '40³: fitted MCP 32, phonon factors solved on 10³ electron momenta'
+status: open
+question: "Does the bias of fitted MCP depend on the electron grid of the phonon solve? Prediction, written before the run: about -0.15 meV instead of -0.7."
+run: ironmc cpu run 40 --mcp datasets/LiF/table-n40-mcp-s24-r32-k10.rmcmcp
+slurm:
+  partition: replica-epyc
+  time: 48:00:00
+blocked_by:
+- tables.compare.n40-mcp-r32-k10
+derived_from: null
+opened_at: 2026-12-25T11:00:00+01:00
+closed_at: null
+outcome: null
+notes: []

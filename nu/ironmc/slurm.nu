@@ -49,7 +49,7 @@ export const PARTITIONS = [
     [zen3_2048, zen3_2048, zen3_2048, null, "72:00:00", 0, 128, 2, "VSC-5 higher memory, 2 TB"]
     [zen2_0256_a40x2, zen2_0256_a40x2, zen2_0256_a40x2, null, "72:00:00", 2, 128, 2, "VSC-5 GPU, 2× A40"]
     [zen3_0512_a100x2, zen3_0512_a100x2, zen3_0512_a100x2, zen3_0512_a100x2_devel, "72:00:00", 2, 128, 2, "VSC-5 GPU, 2× A100"]
-    [replica-epyc, "na,mg,amd", null, null, null, 0, 24, 2, "replica: na, mg, cl, s, si, p; EPYC 7402P, 24 cores, 500 GB"]
+    [replica-epyc, "na,mg,cl,s,si", null, null, null, 0, 24, 2, "replica: na, mg, cl, s, si (not p); EPYC 7402P, 24 cores, 500 GB"]
     [replica-xeon, "ipa,spoodie02,spoodie04", null, null, null, 0, 32, 1, "replica: ipa, spoodie02, spoodie04; 2× Xeon Gold 6130, 32 cores, 375 GB"]
     [spoodie05, spoodie05, null, null, null, 0, 40, 1, "replica: 2× Xeon Gold 6248, 40 cores, 750 GB"]
 ]
