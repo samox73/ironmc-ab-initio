@@ -1,0 +1,28 @@
+{
+  "code": "cb6775a28+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-grid/n120-svd800/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.3783269846064419,
+      "stderr": 0.00006662877299249641
+    },
+    "mean_order": {
+      "mean": 108.003032343125,
+      "stderr": 0.07503862480474496
+    },
+    "sign": {
+      "mean": 0.9346171163052424,
+      "stderr": 0.000505322364488495
+    },
+    "steps_done": 96000000000,
+    "z": {
+      "mean": 0.04311075641492215,
+      "stderr": 0.00013366309296548303
+    }
+  },
+  "steps_done": 96000000000,
+  "steps_per_sec": 10200356.707499962,
+  "wall_secs": 9411.435575524
+}

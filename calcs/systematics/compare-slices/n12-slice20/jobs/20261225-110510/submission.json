@@ -1,0 +1,11 @@
+{
+  "job_id": "18172",
+  "submitted_at": "2026-12-25T11:05:10+01:00",
+  "commit": "cb6775a",
+  "dirty": false,
+  "config": "config.yaml",
+  "config_sha256": "78001742aabe2f12d1246bd3db6123f34fe8054aa9af0af873315f7c9ec6e481",
+  "body": "ironmc cpu run 12 --svd --lookup --table datasets/LiF/table-n12-slice20-f32.rmcvtab",
+  "points": null,
+  "after": "18171"
+}

@@ -1,0 +1,11 @@
+{
+  "job_id": "18190",
+  "submitted_at": "2026-12-25T11:05:41+01:00",
+  "commit": "cb6775a",
+  "dirty": false,
+  "config": null,
+  "config_sha256": null,
+  "body": "ironmc tables build 20 --slices 49 --out datasets/LiF/table-n20-slice49-f32.rmcvtab",
+  "points": null,
+  "after": null
+}

@@ -1,0 +1,28 @@
+{
+  "code": "cb6775a28+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-grid/n20-fitted-svd-r16/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.25043931274117903,
+      "stderr": 0.00004019976039736046
+    },
+    "mean_order": {
+      "mean": 75.4098983221875,
+      "stderr": 0.03760974623364493
+    },
+    "sign": {
+      "mean": 0.9465255610934721,
+      "stderr": 0.0003847352960394868
+    },
+    "steps_done": 96000000000,
+    "z": {
+      "mean": 0.23184842093943928,
+      "stderr": 0.00037851687657506516
+    }
+  },
+  "steps_done": 96000000000,
+  "steps_per_sec": 16351154.015656793,
+  "wall_secs": 5871.14523587
+}

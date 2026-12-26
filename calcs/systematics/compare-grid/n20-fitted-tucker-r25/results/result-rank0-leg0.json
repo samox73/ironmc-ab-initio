@@ -1,0 +1,28 @@
+{
+  "code": "cb6775a28+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-grid/n20-fitted-tucker-r25/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.25221030586777715,
+      "stderr": 0.00004238794578364371
+    },
+    "mean_order": {
+      "mean": 76.9162349290625,
+      "stderr": 0.042087282775852775
+    },
+    "sign": {
+      "mean": 0.9416268331468837,
+      "stderr": 0.0003574851404161455
+    },
+    "steps_done": 96000000000,
+    "z": {
+      "mean": 0.21968466844289947,
+      "stderr": 0.0003879498562722901
+    }
+  },
+  "steps_done": 96000000000,
+  "steps_per_sec": 16069300.37562333,
+  "wall_secs": 5974.124433297
+}

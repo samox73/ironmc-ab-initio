@@ -1,0 +1,11 @@
+{
+  "job_id": "18194",
+  "submitted_at": "2026-12-25T11:05:47+01:00",
+  "commit": "cb6775a",
+  "dirty": false,
+  "config": "config.yaml",
+  "config_sha256": "04bf18a6ba02784c2aad00c6b341f191d20d144d8b48a5a2d4e83f5ea6d056d4",
+  "body": "ironmc cpu run 20 --lookup --svd --fitted datasets/LiF/table-n20-fitted-svd-r64.rmcfitted",
+  "points": null,
+  "after": "18183"
+}
