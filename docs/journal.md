@@ -885,3 +885,7 @@ Goal: compare the four representations of the short-range vertex in accuracy, co
 - G(τ) from runs with sampled τ (`systematics.green`): ratios to the uncompressed one follow the biases.
 - Two fixes in `align_modes`: the reflection lost digits when both bases were almost equal; the check now allows 1e-7 eV, because the eigensolver mixes neighbouring modes by about 1e-6. Both only stopped programs, no finished result is wrong.
 - `perf.cost-n120.tucker-e75-p75-b` ran on node `si` instead of `spoodie05` (reason unknown) and is not used; repeated as `-c`.
+- Measured step rates at 120³ on spoodie05 (`perf.cost-n120`), gain over the uncompressed vertex without / with tables: slice-wise SVD 20 25 / 1.9, SVD 800 13 / 2.1, Tucker 75 84 / 1.9, Tucker 150 23 / 1.7, Tucker 200 11 / 1.6, raw MCP 64 61 / 2.2, fitted MCP 32 – / 2.2. Without tables the predictions hold within 11 %; with tables the fast forms all stop near 1.1e7 steps/s.
+- The uncompressed kernel without tables is as fast in single as in double precision (660 and 634 evaluations/s), so the earlier gains were not inflated.
+- Raw MCP 64: bias +0.77 (20³) and +1.09 ± 0.09 meV (120³), misses the bar.
+- One kernel job was moved to `si` as well. Cost jobs are now pinned with `scontrol update jobid=<id> nodelist=spoodie05`.

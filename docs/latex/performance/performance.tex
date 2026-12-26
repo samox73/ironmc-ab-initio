@@ -694,6 +694,28 @@ fitted MCP $32$ & & & $1.5\times10^{6}$ & $3.9\times10^{7}$ & & $1.68\times10^{7
 \end{center}
 At equal tensor error Tucker $75$ evaluates $2.9$ times faster than the slice-wise SVD at rank $20$ without tables and $1.8$ times faster with tables ($40$ threads). Tucker $150$ costs about the same as that SVD in both cases ($0.84$ and $0.96$ of its rate), as expected from the counts.
 
+\paragraph{Measured step rates (2026-12-26).}
+\texttt{perf.cost-n120} on spoodie05, $n=120$, $40$ chains, steps/s including warmup, mean of two runs (Tucker $200$ without tables: one). Memory is that of the short-range vertex alone in complex \texttt{f32}. The gain is relative to the uncompressed vertex in the same case.
+\begin{center}
+\begin{tabular}{lrrrrrrrr}
+ & \multicolumn{4}{c}{without tables} & \multicolumn{4}{c}{with tables} \\
+form & MB & predicted & measured & gain & GB & predicted & measured & gain \\\hline
+uncompressed & $344$ & $3.7\times10^{3}$ & computed & $1$ & $185$ & $4.3\times10^{6}$ & $5.1\times10^{6}$ & $1$ \\
+slice-wise SVD, $20$ & $21$ & $1.0\times10^{5}$ & $9.3\times10^{4}$ & $25$ & $186$ & $9.1\times10^{6}$ & $9.5\times10^{6}$ & $1.9$ \\
+SVD $800$ & $32$ & $5.4\times10^{4}$ & $4.8\times10^{4}$ & $13$ & $77$ & $1.25\times10^{7}$ & $1.05\times10^{7}$ & $2.1$ \\
+Tucker $75$ & $5$ & $3.0\times10^{5}$ & $3.1\times10^{5}$ & $84$ & $28$ & $1.16\times10^{7}$ & $9.7\times10^{6}$ & $1.9$ \\
+Tucker $150$ & $19$ & $8.7\times10^{4}$ & $8.3\times10^{4}$ & $23$ & $55$ & $8.9\times10^{6}$ & $8.4\times10^{6}$ & $1.7$ \\
+Tucker $200$ & $33$ & & $4.1\times10^{4}$ & $11$ & $73$ & & $8.0\times10^{6}$ & $1.6$ \\
+raw MCP $64$ & $4$ & $2.5\times10^{5}$ & $2.2\times10^{5}$ & $61$ & $12$ & $1.55\times10^{7}$ & $1.13\times10^{7}$ & $2.2$ \\
+fitted MCP $32$ & & & & & $6$ & $1.68\times10^{7}$ & $1.14\times10^{7}$ & $2.2$ \\
+\end{tabular}
+\end{center}
+Without tables the evaluation is nearly the whole step and the prediction holds within $11\,\%$. With tables it fails for the fast forms: all of them stop near $1.1\times10^{7}$ steps/s, so the rest of a step costs about $3.3~\mu$s on this processor and not $2.2$. The compression then gains at most a factor of about $2$, and the forms differ mainly in memory. At equal tensor error Tucker $75$ is $3.3$ times faster than the slice-wise SVD at rank $20$ without tables and as fast with tables, with $4$ and $6.7$ times less memory.
+
+The uncompressed vertex without tables is too slow for a run. Its step rate is $660/0.18$ from the kernel rate in single precision (\texttt{perf.kernels-full-demand}, $40$ threads); in double precision with scalar sums the rate is the same ($634$ and $682$ in two jobs). Its gain factors carry the $10$ to $20\,\%$ error of this estimate. They exceed the ratio of the products ($17$ for the slice-wise SVD, measured $25$), probably because $344$~MB do not fit the caches; on an EPYC node (\texttt{si}) the kernel ratio is $17$.
+
+Raw MCP $64$: bias $+0.77\pm0.04$~meV at $n=20$ and $+1.09\pm0.09$ at $n=120$, so it misses the bar there.
+
 \paragraph{The energy is not a sum of a short-range and a long-range part (2026-12-25).}
 The vertex is a sum, $g=g_{S}+g_{L}$, but the energy is not linear in it. Already in second order $\lvert g_{S}+g_{L}\rvert^{2}=\lvert g_{S}\rvert^{2}+\lvert g_{L}\rvert^{2}+2\,\mathrm{Re}\,g_{S}^{*}g_{L}$, and every higher order mixes the two further. Second-order energy at $\Gamma$ in meV:
 \begin{center}
