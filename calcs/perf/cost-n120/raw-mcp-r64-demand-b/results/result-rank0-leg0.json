@@ -1,0 +1,28 @@
+{
+  "code": "6f5da8172-dirty+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/perf/cost-n120/raw-mcp-r64-demand-b/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.3774829963101397,
+      "stderr": 0.0013599132463318689
+    },
+    "mean_order": {
+      "mean": 104.935247,
+      "stderr": 0.35093421566671457
+    },
+    "sign": {
+      "mean": 0.9380050659808794,
+      "stderr": 0.0027063824555334575
+    },
+    "steps_done": 80000000,
+    "z": {
+      "mean": 0.04869593155734423,
+      "stderr": 0.0017812685710688276
+    }
+  },
+  "steps_done": 80000000,
+  "steps_per_sec": 186767.8184902265,
+  "wall_secs": 428.339318019
+}

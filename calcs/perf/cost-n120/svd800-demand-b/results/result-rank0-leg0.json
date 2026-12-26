@@ -1,0 +1,28 @@
+{
+  "code": "6f5da8172-dirty+ironmc-2b8f51610",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/perf/cost-n120/svd800-demand-b/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.379662171718535,
+      "stderr": 0.0012952296988031349
+    },
+    "mean_order": {
+      "mean": 105.721014625,
+      "stderr": 0.3437754956445551
+    },
+    "sign": {
+      "mean": 0.9250924456194782,
+      "stderr": 0.005706857180819536
+    },
+    "steps_done": 80000000,
+    "z": {
+      "mean": 0.04230177402533928,
+      "stderr": 0.0016537136569832116
+    }
+  },
+  "steps_done": 80000000,
+  "steps_per_sec": 41082.69625969262,
+  "wall_secs": 1947.291859675
+}
