@@ -193,7 +193,16 @@ With $\hat O=\hat P_{0}$, the projector on the state without phonons, Eq.~\eqref
   \frac{\langle s\,\theta_{0}(t)\rangle}{\langle s\rangle}=\frac{G(\mathbf p,t)\,G(\mathbf p,\tau-t)}{G(\mathbf p,\tau)}\;\longrightarrow\;\frac{Z e^{-E_{0}t}\,Z e^{-E_{0}(\tau-t)}}{Z e^{-E_{0}\tau}}=Z ,
   \label{eq:z-mid}
 \end{equation}
-with $s$ the phase of the diagram and $\theta_{0}(t)=1$ if no arc covers $t$. The code averages $\theta_{0}$ over $t\in[3\tau/8,5\tau/8]$ (\texttt{bare\_fraction} in the framework) and reports the real part as \texttt{z}. It needs no normalisation of $G$ and no diagram of order zero, so it works in runs of fixed $\tau$, where the fit of $G(\tau)$ is not available. Check: for a dispersionless electron with coupling $\gamma$ to phonons of energy $\omega$ the result is $Z=e^{-\gamma^{2}/\omega^{2}}$; at $\gamma=0.6$, $\omega=1$, $\tau=20$ the sampler gives $0.6980\pm0.0009$, exact $0.6977$. Runs from before this date did not record it.
+with $s$ the phase of the diagram and $\theta_{0}(t)=1$ if no arc covers $t$. The code averages $\theta_{0}$ over $t\in[3\tau/8,5\tau/8]$ (\texttt{bare\_fraction} in the framework) and reports the real part as \texttt{z}. It needs no normalisation of $G$ and no diagram of order zero, so it works in runs of fixed $\tau$, where the fit of $G(\tau)$ is not available. Check: for a dispersionless electron with coupling $\gamma$ to phonons of energy $\omega$ the result is $Z=e^{-\gamma^{2}/\omega^{2}}$; at $\gamma=0.6$, $\omega=1$, $\tau=20$ the sampler gives $0.6980\pm0.0009$, exact $0.6977$. Runs from before this date did not record it. Convergence in $\tau$ (LiF, $n=120$, fitted MCP $32$, \texttt{systematics.z-tau}):
+\begin{center}
+\begin{tabular}{rrrrr}
+$\tau$ [eV$^{-1}$] & $Z$ & $E_{0}$ [meV] & mean order & sign \\\hline
+$120$ & $0.04740\pm0.00008$ & $-378.21\pm0.05$ & $51.1$ & $0.968$ \\
+$240$ & $0.04205\pm0.00012$ & $-378.49\pm0.06$ & $108.6$ & $0.931$ \\
+$480$ & $0.04099\pm0.00015$ & $-378.53\pm0.07$ & $224.2$ & $0.860$ \\
+\end{tabular}
+\end{center}
+At $\tau=240$ the energy is converged within its error and $Z$ is still $2.5\,\%$ too high. $Z$ converges more slowly because its error decays with the distance to the nearest end of the worldline ($3\tau/8$) and not with $\tau$.
 
 \section{Polaron dispersion, effective mass, and the acoustic-emission threshold}
 \label{sec:dispersion}
