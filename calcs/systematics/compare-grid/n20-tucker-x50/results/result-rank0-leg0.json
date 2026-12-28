@@ -1,0 +1,28 @@
+{
+  "code": "9eda29ada+ironmc-726ab3818",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-grid/n20-tucker-x50/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.25214980504078666,
+      "stderr": 0.00004019772572871892
+    },
+    "mean_order": {
+      "mean": 75.430481211875,
+      "stderr": 0.030813552901278882
+    },
+    "sign": {
+      "mean": 0.9152000021669536,
+      "stderr": 0.0005131006785745957
+    },
+    "steps_done": 96000000000,
+    "z": {
+      "mean": 0.2342630054030749,
+      "stderr": 0.00035832589914081014
+    }
+  },
+  "steps_done": 96000000000,
+  "steps_per_sec": 16500607.895008534,
+  "wall_secs": 5817.967471916
+}
