@@ -1,0 +1,28 @@
+{
+  "code": "b318c2277-dirty+ironmc-726ab3818",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-raw/n12-r64-seed4/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.17976034572096392,
+      "stderr": 0.00003119607910551839
+    },
+    "mean_order": {
+      "mean": 52.45960573157154,
+      "stderr": 0.026040798150194503
+    },
+    "sign": {
+      "mean": 0.947364509988359,
+      "stderr": 0.00028996419225785046
+    },
+    "steps_done": 51200000016,
+    "z": {
+      "mean": 0.5398076590361823,
+      "stderr": 0.000614731381516949
+    }
+  },
+  "steps_done": 51200000016,
+  "steps_per_sec": 20224950.029797368,
+  "wall_secs": 2531.526651021
+}
