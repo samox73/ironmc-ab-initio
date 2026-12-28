@@ -1,0 +1,11 @@
+{
+  "job_id": "18331",
+  "submitted_at": "2026-12-28T15:35:01+01:00",
+  "commit": "5e83bb6",
+  "dirty": false,
+  "config": null,
+  "config_sha256": null,
+  "body": "ironmc bench kernels 120 --threads \"1,40\" --only [tucker-demand:617:725 slice-demand:5 slice-demand:8 slice-demand:12 slice-demand:20 slice-demand:30 slice-demand:49 slice-demand:75 slice-demand:100 slice-demand:150 tucker-demand:10:10 tucker-demand:20:20 tucker-demand:30:30 tucker-demand:50:50 tucker-demand:75:75 tucker-demand:100:100 tucker-demand:150:150 tucker-demand:200:200]",
+  "points": null,
+  "after": null
+}
