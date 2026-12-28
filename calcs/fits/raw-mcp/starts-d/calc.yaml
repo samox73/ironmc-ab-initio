@@ -1,0 +1,13 @@
+title: 'Raw MCP fits, more random starts: r64-seed4'
+status: open
+question: "How much do error and energy depend on the random start? Rule fixed before the fits: per rank the fit with the smallest squared error on 8³ represents the form."
+run: ironmc fits raw-mcp --only [r64-seed4]
+slurm:
+  partition: replica-xeon
+  time: 48:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-28T17:00:00+01:00
+closed_at: null
+outcome: null
+notes: []
