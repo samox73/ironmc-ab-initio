@@ -1,0 +1,14 @@
+title: '120³: MCP table, phonon factors solved on 12³ electron momenta'
+status: open
+question: "How does the bias of fitted MCP depend on the electron grid m³ of the phonon solve? Known: m = 8 about -0.7 meV, m = 10 about -0.1 meV. Expected if m = 10 is enough: no change beyond it."
+run: ironmc tables mcp 120 --k-grid 12 --out datasets/LiF/table-n120-mcp-s24-r32-k12.rmcmcp
+slurm:
+  partition: replica-xeon
+  time: 24:00:00
+blocked_by:
+- tables.replica.n120-svd800
+derived_from: null
+opened_at: 2026-12-28T13:00:00+01:00
+closed_at: null
+outcome: null
+notes: []
