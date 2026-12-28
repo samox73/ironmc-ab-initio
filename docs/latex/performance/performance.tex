@@ -605,13 +605,14 @@ The bias of the raw forms (SVD, Tucker) hardly changes with the grid: from $n=20
 \paragraph{Why the bias of the fitted MCP jumps between grids (2026-12-26).}
 The electron factors come from the fit. The phonon factors are solved by least squares for every $\qv$, on a subgrid of $m^{3}$ electron momenta that must divide the grid. By default the builder takes the smallest divisor $m\ge8$ of $n$: $m=8$ for $n=40$, $80$ and $120$, $m=10$ for $n=20$, $60$ and $100$. The biases fall into two groups accordingly: $-0.77$, $-0.60$, $-0.62$ and $-0.17$, $-0.09$, $+0.14$~meV. Test with tables solved at $m=10$ (\texttt{tables mcp --k-grid 10}); the value expected before the runs was $-0.15$~meV:
 \begin{center}
-\begin{tabular}{rrr}
-$n$ & bias, $m=8$ [meV] & bias, $m=10$ [meV] \\\hline
-$40$ & $-0.77\pm0.08$ & $-0.16\pm0.08$ \\
-$120$ & $-0.62\pm0.09$ & $+0.01\pm0.09$ \\
+\begin{tabular}{rrrrrr}
+$n$ & $m=5$ & $m=8$ & $m=10$ & $m=12$ & $m=20$ \\\hline
+$20$ & & & $-0.17\pm0.05$ & & $-0.12\pm0.05$ \\
+$40$ & $-1.63\pm0.08$ & $-0.77\pm0.08$ & $-0.16\pm0.08$ & & $-0.12\pm0.08$ \\
+$120$ & & $-0.62\pm0.09$ & $+0.01\pm0.09$ & $+0.03\pm0.09$ & $+0.04\pm0.09$ \\
 \end{tabular}
 \end{center}
-So the subgrid was the cause: the $512$ momenta of $m=8$, for $64$ unknowns per branch, do not represent all $\kv$ well enough. With $m=10$ the bias is not resolved at $n=120$. Size and speed of the table do not depend on $m$, only the build takes longer. Not explained by this: $-0.50\pm0.03$~meV at $n=12$, where all momenta of the grid are used ($m=12$). The default is unchanged so far; proposal: $m\ge10$.
+So the subgrid was the cause: the $512$ momenta of $m=8$, for $64$ unknowns per branch, do not represent all $\kv$ well enough. With $m=10$ the bias is not resolved at $n=120$, and a finer subgrid changes nothing (expected before the runs with $m=12$ and $20$). The vertex error hardly shows the difference: $0.0269$, $0.0206$, $0.0196$, $0.0195$ at $n=40$ for $m=5$, $8$, $10$, $20$. The point $m=8$ is special because the Wannier tensor comes from an $8^{3}$ grid, where the fit is better than in between. Size and speed of the table do not depend on $m$, only the build takes longer. Not explained by this: $-0.50\pm0.03$~meV at $n=12$, where all momenta of the grid are used ($m=12$). The default is unchanged so far; proposal: $m\ge10$.
 
 \paragraph{Ranks: a single good rank proves nothing (2026-12-26).}
 Bias in meV over the rank, same runs and \texttt{systematics.compare-slices}:
