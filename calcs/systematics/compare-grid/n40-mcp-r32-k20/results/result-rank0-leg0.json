@@ -1,0 +1,28 @@
+{
+  "code": "fba0005ba+ironmc-726ab3818",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-grid/n40-mcp-r32-k20/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.32490131894089896,
+      "stderr": 0.00005476151780468815
+    },
+    "mean_order": {
+      "mean": 96.10283940229166,
+      "stderr": 0.06245449501420228
+    },
+    "sign": {
+      "mean": 0.930805063663681,
+      "stderr": 0.0009287940903341043
+    },
+    "steps_done": 96000000000,
+    "z": {
+      "mean": 0.08459953873705026,
+      "stderr": 0.00020638038842068915
+    }
+  },
+  "steps_done": 96000000000,
+  "steps_per_sec": 13946045.11392878,
+  "wall_secs": 6883.67198125
+}
