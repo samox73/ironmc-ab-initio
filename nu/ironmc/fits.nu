@@ -93,7 +93,8 @@ export def compare [
 # with other random starts differ, hence three starts there and at rank 8.
 const RAW_MCP = [
     [rank, seed];
-    [8, 0] [8, 1] [8, 2] [16, 0] [16, 1] [16, 2] [32, 0] [64, 0] [128, 0]
+    [8, 0] [8, 1] [8, 2] [8, 3] [8, 4] [16, 0] [16, 1] [16, 2] [16, 3] [16, 4]
+    [32, 0] [32, 1] [32, 2] [32, 3] [32, 4] [64, 0] [64, 1] [64, 2] [64, 3] [64, 4] [128, 0] [128, 1] [128, 2]
 ]
 
 def raw-names [] { $RAW_MCP | each {|f| $"r($f.rank)-seed($f.seed)" } }
