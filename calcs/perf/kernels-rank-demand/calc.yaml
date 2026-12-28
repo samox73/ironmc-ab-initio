@@ -1,0 +1,13 @@
+title: 'Kernel rates without tables against the rank, slice-wise SVD and Tucker'
+status: open
+question: "Evaluations per second at 1 and 40 threads for a ladder of ranks; the rate over that of the full tensor (tucker-demand:617:725, same precision)."
+run: ironmc bench kernels 120 --threads "1,40" --only [tucker-demand:617:725 slice-demand:5 slice-demand:8 slice-demand:12 slice-demand:20 slice-demand:30 slice-demand:49 slice-demand:75 slice-demand:100 slice-demand:150 tucker-demand:10:10 tucker-demand:20:20 tucker-demand:30:30 tucker-demand:50:50 tucker-demand:75:75 tucker-demand:100:100 tucker-demand:150:150 tucker-demand:200:200]
+slurm:
+  partition: spoodie05
+  time: 04:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-28T15:00:00+01:00
+closed_at: null
+outcome: null
+notes: []

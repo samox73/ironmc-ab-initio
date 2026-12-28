@@ -891,3 +891,9 @@ Goal: compare the four representations of the short-range vertex in accuracy, co
 - One kernel job was moved to `si` as well. Cost jobs are now pinned with `scontrol update jobid=<id> nodelist=spoodie05`.
 - Z estimator validated and merged into the framework (PR 6): Fröhlich polaron α = 1 and 2 agree with Z from the self-energy (0.5918 against 0.5925 ± 0.0008; 0.3300 against 0.3274 ± 0.0029), error bars agree with the scatter of 8 seeds. The reference energies of the old Fröhlich test were wrong (α = 1: -1.013, correct -1.0167) and are corrected.
 - `notebooks/vertex-compression-report.ipynb`: report with all results of the compression study, read from `calcs/`.
+
+**External Tucker factors, other electron grids for the MCP solve (2026-12-28).**
+
+- Eight external Tucker files (r = 10, 20, 30, 50, 75, 100, 150, 200 on both lattice axes) made from the same tensor (same sha256). Their stored errors are reproduced by `notebooks/tucker.py` arithmetic to all 12 digits printed. Against ours, squared relative distance of the rebuilt tensors: r = 75 2e-11 (same solution), r = 150 2.0e-5, r = 200 2.4e-4 (error 0.003020 against our 0.003037). At 200 the rank cuts groups of equal singular values on both axes, so several solutions exist.
+- `systematics.compare-grid.n20-tucker-x50`, `-x100`, `-x150`, `-x200` run the external factors: two new ranks, and the spread of the energy between solutions of equal rank.
+- The electron grid m³ of the MCP phonon solve must divide n and needs m³ ≥ 64 momenta. Vertex error at 20³: m = 4 0.363, m = 5 0.0265, m = 10 0.0192. Energies for m = 5 and 20 (40³), 12 and 20 (120³), 20 (20³) are queued. Expectation, before the runs: no change beyond m = 10.
