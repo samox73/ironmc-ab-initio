@@ -1,7 +1,7 @@
-title: 'Raw MCP fits continued: r32-seed1, r32-seed3'
+title: 'Raw MCP fits continued: r32-seed3'
 status: open
-question: "Most fits were still improving at 1500 iterations. Do error and energy change with 8500 more? Expected: rank 16 somewhat, rank 64 hardly in the energy (rank 128 has a six times smaller error and still about -1 meV)."
-run: ironmc fits raw-mcp --only [r32-seed1 r32-seed3] --longer --iters 8500
+question: "Most fits were still improving at 1500 iterations. Do error and energy change with 8500 more? Expected: rank 16 somewhat, rank 64 hardly in the energy (rank 128 has a six times smaller error and still about -1 meV). Start 1 of rank 32 is left out: continued, it stops at once at the same error, a local minimum."
+run: ironmc fits raw-mcp --only [r32-seed3] --longer --iters 8500
 slurm:
   partition: replica-xeon
   time: 48:00:00
