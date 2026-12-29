@@ -904,3 +904,9 @@ Goal: compare the four representations of the short-range vertex in accuracy, co
 - Electron grid m of the MCP phonon solve, final: bias at 40³ -1.63 (m = 5), -0.77 (8), -0.16 (10), -0.12 (20); at 120³ -0.62 (8), +0.01 (10), +0.03 (12), +0.04 (20); at 20³ -0.17 (10), -0.12 (20). Converged at m = 10, as expected before the runs. Build time with m = 8 and 10: 30 s and 60 s at 40³, 10 min and 25 min at 120³.
 - Raw MCP, more random starts (`fits.raw-mcp.starts-*`, five per rank up to 64, three at 128; rule fixed before: the fit with the smallest error on 8³ represents a rank). Squared error of the best fit and its bias at 12³, range over all starts in brackets: R = 8 6.7 %, -8.2 (-8.2 to +10.4); 16 0.66 %, -21.3 (-21.3 to +2.7, the latter a failed fit with 26 %); 32 0.13 %, -10.3 (-20.3 to -6.8); 64 0.022 %, +0.28 (-5.7 to +1.6); 128 0.0036 %, -0.99 (-0.99 to -0.78). The best fit at 64 is still start 0, so its runs at 20³ and 120³ stand.
 - On `replica` jobs are sometimes started before the job they depend on has ended, or moved to another partition (18266, 18298, 18323, 18351). Cause unknown. Check node and input of every job; failed ones were resubmitted.
+
+**Default electron grid of the MCP phonon solve (2026-12-29).**
+
+- `ironmc tables mcp` now takes the smallest divisor of n that is at least 10 (before: 8). The value is part of the file name (`table-n120-mcp-s24-r32-k10.rmcmcp`), so a table made with 8 cannot be used by accident. `cpu run` without `--mcp` continues an old run directory with the table recorded there.
+- Checked at 20³: build, run, and continuation of a run with the old name.
+- Postponed to 2027, because the paper does not need them: the repeat of the cost runs on VSC, the 80³ table with m = 10, and the 120³ table with m = 10 on VSC (without it `ironmc cpu run 120` stops there and says so).

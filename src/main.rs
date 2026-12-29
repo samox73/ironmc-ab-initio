@@ -785,7 +785,7 @@ fn load_slotmap_resume(
 /// an MCP fit (`McpTable::build`, for `run-cpu --mcp`) or a fitted SVD or Tucker
 /// form (`SharedFit::build`, for `run-cpu --fitted`). `--table` is the table the run will use with
 /// `run-cpu --mcp`; `--k-grid m` solves the phonon factors on m³ electron
-/// momenta (default: the smallest divisor of the grid that is at least 8). A killed
+/// momenta. A killed
 /// build continues from `<out>.partial` when started again.
 fn mcp_table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     /// Electron momenta of the check after the build (0.3 core-seconds each).
@@ -796,18 +796,13 @@ fn mcp_table_command(args: impl Iterator<Item = String>) -> BoxResult<()> {
     let table_path: PathBuf = take(&mut options, "--table", None)?;
     let fit_path: PathBuf = take(&mut options, "--fit", None)?;
     let out: PathBuf = take(&mut options, "--out", None)?;
-    let k_grid: usize = take(&mut options, "--k-grid", Some(0))?;
+    let k_grid: usize = take(&mut options, "--k-grid", None)?;
     if let Some(unknown) = options.keys().next() {
         return Err(format!("unknown option {unknown}").into());
     }
     // The build needs the base table's eigenvectors, phonon energies and
     // long-range vertex only.
     let base = VertexTable::load_without_svd(&table_path)?;
-    let k_grid = match k_grid {
-        // The smallest divisor of the grid that is at least 8.
-        0 => (8.min(base.grid_n)..=base.grid_n).find(|m| base.grid_n.is_multiple_of(*m)).unwrap(),
-        given => given,
-    };
     let (epw, crystal, wigner, epmat) = load_vertex_inputs(&dataset)?;
     let inputs =
         BuildInputs { epw: &epw, crystal: &crystal, wigner: &wigner, epmat: &epmat, base: &base };

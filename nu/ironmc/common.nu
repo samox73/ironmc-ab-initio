@@ -4,7 +4,7 @@ export const ROOT = (path self | path dirname --num-levels 3)
 export const DATASET = ($ROOT | path join datasets LiF)
 export const CONFIGS = ($ROOT | path join configs)
 # The standard MCP fit: datasets/LiF/<name>.rmcfit holds its parameters, and
-# table-n{n}-<name>.rmcmcp is its factor table on the n³ grid.
+# table-n{n}-<name>-k{m}.rmcmcp is its factor table on the n³ grid.
 export const MCP_FIT = "mcp-s24-r32"
 export const CALCS = ($ROOT | path join calcs)
 # Every gpu-cuda cargo invocation builds into its own target dir. Cargo keeps
@@ -18,6 +18,16 @@ export const CUDA_TARGET_DIR = ($ROOT | path join target-cuda)
 export def table-path [grid: int, rank: int = 800, precision: string = "f32"] {
     $DATASET | path join $"table-n($grid)-r($rank)-($precision).rmcvtab"
 }
+
+# Electron momenta per axis, m, on which the phonon factors of an MCP table are
+# solved: the smallest divisor of the grid that is at least 10. The bias of E₀
+# is converged there; with 8 it is −0.6 to −0.8 meV (docs/latex/performance).
+export def mcp-k-grid [grid: int] {
+    seq ([10 $grid] | math min) $grid | where {|m| $grid mod $m == 0 } | first
+}
+
+# File name of the standard MCP table of a grid.
+export def mcp-table-name [grid: int] { $"table-n($grid)-($MCP_FIT)-k(mcp-k-grid $grid).rmcmcp" }
 
 # One summary row per merged.json found at or below each argument (the engine
 # behind `ironmc results` and `ironmc ladder fit`). An argument is a

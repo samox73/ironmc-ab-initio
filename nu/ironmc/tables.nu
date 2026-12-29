@@ -36,7 +36,7 @@
 #   ironmc tables merge-shards 65 --out /tmp/merged.rmcvtab
 #   (open --raw /tmp/ref.rmcvtab | hash sha256) == (open --raw /tmp/merged.rmcvtab | hash sha256)
 
-use common.nu [ROOT CUDA_TARGET_DIR DATASET MCP_FIT table-path]
+use common.nu [ROOT CUDA_TARGET_DIR DATASET MCP_FIT table-path mcp-k-grid mcp-table-name]
 use cuda.nu
 
 # Where sharded builds read/write their table files: the calculation's results
@@ -145,15 +145,15 @@ export def shard [
 # exported first (needs $DATA/fit-env, or --python).
 #
 #   ironmc calc new tables.mcp-n120-r32 --run "ironmc tables mcp 120" --devel
-#   # → calcs/tables/mcp-n120-r32/results/table-n120-mcp-s24-r32.rmcmcp
+#   # → calcs/tables/mcp-n120-r32/results/table-n120-mcp-s24-r32-k10.rmcmcp
 export def mcp [
     grid: int                     # grid n of the base table and of the result
     --fit: string                 # fit parameters (*.rmcfit, *.rmcsfit or *.npz), relative to the repo root
                                   # (default: the standard fit, datasets/LiF/mcp-s24-r32.rmcfit)
     --rank-table: int = 800       # rank in the base table's filename
     --k-grid: int                 # electron momenta per axis in the solve (default: the smallest
-                                  # divisor of the grid that is at least 8)
-    --out: string                 # default: <results-or-datasets>/table-n{n}-<fit name>.rmcmcp (or .rmcfitted)
+                                  # divisor of the grid that is at least 10)
+    --out: string                 # default: <results-or-datasets>/table-n{n}-<fit name>-k{m}.rmcmcp (or .rmcfitted)
     --python: string              # for a *.npz; default: $DATA/fit-env/bin/python
 ] {
     let fit = ($fit | default $"datasets/LiF/($MCP_FIT).rmcfit")
@@ -171,14 +171,14 @@ export def mcp [
         ^$python ($ROOT | path join notebooks $script) export $fit $to
         $to
     } else { $fit }
-    let out = ($out | default ($base | path join $"table-n($grid)-($stem).(if $shared { 'rmcfitted' } else { 'rmcmcp' })"))
+    let k_grid = ($k_grid | default (mcp-k-grid $grid))
+    let out = ($out | default ($base | path join $"table-n($grid)-($stem)-k($k_grid).(if $shared { 'rmcfitted' } else { 'rmcmcp' })"))
     let table = ($data_root | path join datasets LiF $"table-n($grid)-r($rank_table)-f32.rmcvtab")
     cd $ROOT
-    let k_args = if $k_grid == null { [] } else { [--k-grid $k_grid] }
     # stdout (build time, error against the direct vertex) becomes the
     # result; the progress lines are on stderr and stay in the job log.
     let report = (cargo run --release -p rmc-ab-initio --
-        mcp-table --table $table --fit $fit --out $out ...$k_args | lines)
+        mcp-table --table $table --fit $fit --out $out --k-grid $k_grid | lines)
     # The binary prints to stdout only after the table is complete.
     if ($report | is-empty) {
         error make {msg: $"mcp-table did not finish; if it ran out of walltime, start again and it continues from ($out | path parse | get stem).partial"}
@@ -256,7 +256,7 @@ export def promote [
     let calc = if $mcp { $"mcp-n($grid)-r32" } else { $"n($grid)" }
     let from = ($from | default ($data_root | path join calcs tables $calc results))
     let name = if $mcp {
-        $"table-n($grid)-($MCP_FIT).rmcmcp"
+        mcp-table-name $grid
     } else {
         $"table-n($grid)-r($rank_table)-($precision).rmcvtab"
     }

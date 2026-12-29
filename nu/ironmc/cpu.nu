@@ -11,14 +11,14 @@
 # engine remains available as the `run-flat` subcommand — the GPU-parity
 # reference — but is not exposed here.
 
-use common.nu [ROOT MCP_FIT config-names resolve-config run-dirs run-dumps]
+use common.nu [ROOT mcp-table-name config-names resolve-config run-dirs run-dumps]
 
 # CPU run of a DiagConfig on this node's cores; writes a RankDump + Checkpoint
 # into --out-dir for resume and `merge`. The short-range vertex is the standard
-# MCP table of the grid (datasets/LiF/table-n{n}-mcp-s24-r32.rmcmcp, built by
+# MCP table of the grid (datasets/LiF/table-n{n}-mcp-s24-r32-k{m}.rmcmcp, built by
 # `tables mcp` and `tables promote --mcp`); the SVD arrays of the table file
 # are then not read. --svd selects the SVD tables. A run dir keeps the
-# representation it was started with: a dir with SVD results continues as SVD. The config is the job's snapshot
+# representation it was started with: a dir with SVD results continues as SVD, one with an MCP table with that table. The config is the job's snapshot
 # ($IRONMC_CONFIG) inside a job, else --config (a path or a template name from
 # configs/, e.g. lif-slotmap), else ./config.yaml. lif-slotmap and lif-flat are
 # kept identical for a clean 1:1 engine comparison.
@@ -86,13 +86,14 @@ export def run [
     }
     # A run dir that was started with the SVD tables has no `mcp` entry.
     let recorded = ($out_dir | path join run-metadata.json)
-    let started_svd = ($recorded | path exists) and (open $recorded | get mcp?) == null
+    let started = if ($recorded | path exists) { open $recorded }
+    let started_svd = $started != null and $started.mcp? == null
     let mcp_file = if $svd or ($mcp == null and $started_svd) {
         null
     } else if $mcp != null {
         $data_root | path join $mcp
     } else {
-        $data_root | path join datasets LiF $"table-n($grid)-($MCP_FIT).rmcmcp"
+        $data_root | path join datasets LiF ($started.mcp?.file? | default (mcp-table-name $grid))
     }
     if $mcp_file != null and not ($mcp_file | path exists) {
         error make {msg: $"no MCP table at ($mcp_file): build it \(`ironmc tables mcp ($grid)`, then `ironmc tables promote ($grid) --mcp`\), or pass --svd for the SVD tables"}
