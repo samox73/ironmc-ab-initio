@@ -1,0 +1,14 @@
+title: '12³: slice-wise SVD, rank 300'
+status: open
+question: Does the energy deviation of −2.51 meV at rank 49 decrease at rank 300 with the same lookup sampler and grid?
+run: ironmc cpu run 12 --svd --lookup --table datasets/LiF/table-n12-slice300-f32.rmcvtab
+slurm:
+  partition: replica-epyc
+  time: 04:00:00
+blocked_by:
+- tables.compare.n12-slice300
+derived_from: systematics.compare-slices.n12-slice49
+opened_at: 2026-12-29T19:04:43+01:00
+closed_at: null
+outcome: null
+notes: []

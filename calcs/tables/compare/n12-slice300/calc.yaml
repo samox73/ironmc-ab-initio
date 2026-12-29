@@ -1,0 +1,13 @@
+title: '12³: slice-wise SVD, 300 components per slice'
+status: open
+question: Build the high-rank control for the LiF energy comparison. Record the squared Wannier error.
+run: ironmc tables build 12 --slices 300 --out datasets/LiF/table-n12-slice300-f32.rmcvtab
+slurm:
+  partition: replica-xeon
+  time: 04:00:00
+blocked_by: []
+derived_from: tables.compare.n12-slice49
+opened_at: 2026-12-29T19:04:43+01:00
+closed_at: null
+outcome: null
+notes: []
