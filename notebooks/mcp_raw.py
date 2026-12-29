@@ -35,7 +35,8 @@ makes the table of any grid itself, contracted or (`--native`) not. `check`
 is the self-test; with a dataset it also compares the tensor built here with the
 dumped vertex on 8³.
 
-Environment: ITERS (L-BFGS iterations, default 400), SEED (default 0). Same
+Environment: ITERS (L-BFGS iterations, default 400), SEED (default 0), START (a
+<fit.npz> of `fit` to continue instead of random factors). Same
 throwaway Python environment as `mcp_fit.py`.
 """
 
@@ -193,15 +194,15 @@ def loss_and_grad(a, c, g, kp, n, norm_q):
     return loss
 
 
-def fit(n, g, rank, seed, iters):
-    """A, C as [k, orbital, γ]; g is [q, k, n, m, ν]."""
+def fit(n, g, rank, seed, iters, start=None):
+    """A, C as [k, orbital, γ]; g is [q, k, n, m, ν]. `start`: a finished fit to continue."""
     kp, norm_q = kplus_index(n), (g.abs() ** 2).sum(dim=(1, 2, 3, 4))
     gen = torch.Generator().manual_seed(seed)
     a, c = [torch.randn(n**3, NBND, rank, dtype=torch.complex128, generator=gen).requires_grad_()
             for _ in range(2)]
-    opt = torch.optim.LBFGS([a, c], max_iter=iters, history_size=30,
-                            line_search_fn="strong_wolfe", tolerance_grad=1e-12,
-                            tolerance_change=1e-14)
+    if start:
+        a, c = [torch.from_numpy(np.load(start)[name]).requires_grad_() for name in "ac"]
+        assert a.shape == (n**3, NBND, rank), f"{start} has another rank"
     calls, begin = 0, time.time()
 
     def closure():
@@ -213,8 +214,21 @@ def fit(n, g, rank, seed, iters):
                   f"{time.time() - begin:.0f} s", flush=True)
         return loss
 
-    opt.step(closure)
-    return a.detach(), c.detach()
+    done, last = 0, float("inf")
+    while True:
+        opt = torch.optim.LBFGS([a, c], max_iter=iters - done, history_size=30,
+                                line_search_fn="strong_wolfe", tolerance_grad=1e-12,
+                                tolerance_change=1e-14)
+        opt.step(closure)
+        done += opt.state[a]["n_iter"]
+        # Only a continued fit starts L-BFGS again when it stops early, until
+        # that gains less than 1e-4 of the error.
+        loss = loss_and_grad(a, c, g, kp, n, norm_q).item() if start else 0.0
+        if start:
+            print(f"  L-BFGS stopped after {done} iterations: squared error {loss:.4e}", flush=True)
+        if not start or done >= iters or loss > last * (1 - 1e-4):
+            return a.detach(), c.detach()
+        last = loss
 
 
 # --- finer grids ----------------------------------------------------------------
@@ -382,7 +396,7 @@ def main():
         g = to_branches(cart, e)
         share = rank * (2 * NBND + NMODES) * n**3 / g.numel()
         print(f"raw MCP, grid {n}, rank {rank}, seed {seed}, data fraction {share:.2%}", flush=True)
-        a, c = fit(n, g, rank, seed, iters)
+        a, c = fit(n, g, rank, seed, iters, os.environ.get("START"))
         kp, norm_q = kplus_index(n), (g.abs() ** 2).sum(dim=(1, 2, 3, 4))
         gm, r = gram(a, c, n), rhs(a, c, g, kp)
         error = relative_error(residual(gm, r, solve(gm, r), norm_q), norm_q)

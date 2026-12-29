@@ -109,6 +109,8 @@ export def raw-mcp [
     --only: list<string>@raw-names # just these fits
     --python: string               # default: $DATA/fit-env/bin/python (torch, numpy, numba)
     --iters: int = 1500            # L-BFGS iterations; at 400 the error of rank 32 still falls
+    --longer                       # continue the finished fits of calcs/fits/raw-mcp for --iters more
+                                   # iterations; the results are named raw-<name>-long
 ] {
     let python = ($python | default ($env.DATA? | default "" | path join fit-env bin python))
     if not ($python | path exists) { error make {msg: $"no Python environment at ($python)"} }
@@ -121,9 +123,15 @@ export def raw-mcp [
     if ($missing | is-not-empty) { error make {msg: $"missing in ($data): ($missing | str join ', ')"} }
     cd $ROOT
     for f in ($RAW_MCP | insert name {|f| $"r($f.rank)-seed($f.seed)" } | where {|f| $only == null or $f.name in $only }) {
+        let start = if $longer {
+            let old = (glob ($data | path dirname --num-levels 2 | path join calcs fits raw-mcp "*" results $"raw-($f.name).npz"))
+            if ($old | length) != 1 { error make {msg: $"($old | length) finished fits ($f.name), expected one"} }
+            {START: $old.0}
+        } else { {} }
+        let f = if $longer { $f | update name $"($f.name)-long" } else { $f }
         let npz = ($out | path join $"raw-($f.name).npz")
         let log = ($out | path join $"raw-($f.name).log")
-        with-env {SEED: ($f.seed | into string), ITERS: ($iters | into string), MALLOC_MMAP_THRESHOLD_: "4294967296", MALLOC_TRIM_THRESHOLD_: "17179869184"} {
+        with-env {SEED: ($f.seed | into string), ITERS: ($iters | into string), MALLOC_MMAP_THRESHOLD_: "4294967296", MALLOC_TRIM_THRESHOLD_: "17179869184", ...$start} {
             if not ($npz | path exists) {
                 ^$python notebooks/mcp_raw.py fit $data $"($npz).tmp.npz" $f.rank out+err>> $log
                 mv $"($npz).tmp.npz" $npz
