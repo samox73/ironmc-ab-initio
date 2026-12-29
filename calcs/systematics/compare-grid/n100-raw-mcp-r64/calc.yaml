@@ -1,0 +1,14 @@
+title: '100³: raw MCP, rank 64'
+status: open
+question: "Raw MCP 64 has a small bias on 12³ (+0.28 meV); missing value of the 100³ comparison; 9.6e10 steps."
+run: ironmc cpu run 100 --mcp datasets/LiF/mcp-fits/raw-r64-seed0.rmcraw
+slurm:
+  partition: replica-epyc
+  time: 48:00:00
+blocked_by:
+- tables.replica.n100-svd800
+derived_from: null
+opened_at: 2026-12-29T18:00:00+01:00
+closed_at: null
+outcome: null
+notes: []
