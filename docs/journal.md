@@ -910,3 +910,11 @@ Goal: compare the four representations of the short-range vertex in accuracy, co
 - `ironmc tables mcp` now takes the smallest divisor of n that is at least 10 (before: 8). The value is part of the file name (`table-n120-mcp-s24-r32-k10.rmcmcp`), so a table made with 8 cannot be used by accident. `cpu run` without `--mcp` continues an old run directory with the table recorded there.
 - Checked at 20³: build, run, and continuation of a run with the old name.
 - Postponed to 2027, because the paper does not need them: the repeat of the cost runs on VSC, the 80³ table with m = 10, and the 120³ table with m = 10 on VSC (without it `ironmc cpu run 120` stops there and says so).
+
+**Compression study and MCP continuation (2026-12-29).**
+
+- Partial MCP and shared-fit tables now record the electron solve grid. Builds reject mismatched or unmarked partial files. Completed table formats are unchanged.
+- CPU runs pin the MCP path in addition to the basename and rank. The first continuation of a basename-only run records the resolved path.
+- Refreshed the compression report. At 120³ the fitted MCP 32 energy and Z comparison uses m = 10. The timing and imaginary-time series use m = 8. The report includes the m = 12 and 20 checks.
+- Raw MCP in the Wannier-space norm: the fit is sent back to the lattice-vector tensor by an inverse Fourier transform on the 8³ torus. Squared relative error 9.4e-4 for R = 64 (start 0) and 8.2e-3 for R = 16 (start 1). The Wannier tensor has entries with Wigner-Seitz degeneracy 0, which never enter the interpolation; they hold 7.0e-4 of its squared norm and MCP does not fit them. On the entries that are used R = 64 has 2.5e-4. In this norm slice-wise SVD 20 (8.0e-3), Tucker 75 (8.1e-3) and MCP 16 (8.2e-3) have the same error.
+- `systematics.compare-grid.n100-raw-mcp-r64` submitted (job 18356).
