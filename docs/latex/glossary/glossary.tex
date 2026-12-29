@@ -419,6 +419,12 @@ $N=(C_n/\sigma)^2$. Measured at $\tau=240~\mathrm{eV}^{-1}$: 6.4~eV ($n=12$), 16
   evaluation is then a rank-$r$ contraction
   $g=\sum_{g}s_{g}u_{g}(\kv)v_{g}(\qv,\nu)+g^{\mathcal L}$.
 
+\term{Random start (of an MCP fit)} The random numbers from which the iterative
+  fit of the MCP factors begins. The loss has many local minima, so different
+  starts end at different errors and energies; the SVD has a unique optimum and
+  Tucker starts from the truncated HOSVD. We run several starts and keep the one
+  with the smallest error on the fit grid. See the performance note.
+
 \term{MCP decomposition} Momentum-conserving CP (CANDECOMP/PARAFAC) decomposition
   of the e--ph tensor (Luo, Seshan, Le, Bernardi, arXiv:2611.36608): a sum of $R$
   products of three factors, one per leg (final electron at $\kv+\qv$, phonon at

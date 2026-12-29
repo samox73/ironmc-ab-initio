@@ -76,6 +76,10 @@ It runs on the cluster. In order:
 
 The job exports `$IRONMC_OUT_DIR` (`results/`, or `results/<label>/` in an array task) and `$IRONMC_CONFIG` (the copy in the job directory). Run targets read both, so a job runs the config that was checked at submission, whatever is edited or pulled while it waits in the queue.
 
+For CPU runs with MCP, `run-metadata.json` records the factor file relative to the data root, or its absolute path outside that root. A continuation without `--mcp` reuses that path. If the metadata has only a filename, the CLI looks in `datasets/LiF`. For a custom file in that case, pass the original `--mcp` path once to record it.
+
+An interrupted `ironmc tables mcp` build resumes from its `.partial` file only with matching fit, grid and electron subgrid (`--k-grid`). If the subgrid is missing or differs, keep the partial file separate and use a new output path for the new build.
+
 Starting a calculation again resumes it from its checkpoint. `slurm.rounds: N` queues N submissions at once, each chained behind the previous. A second submission while one is queued is refused unless it chains.
 
 `calc check` runs step 3 without a queue, on either machine. It is optional: `calc start` always runs it.

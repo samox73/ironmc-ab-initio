@@ -92,6 +92,8 @@ export def run [
         null
     } else if $mcp != null {
         $data_root | path join $mcp
+    } else if $started.mcp?.path? != null {
+        $data_root | path join $started.mcp.path
     } else {
         $data_root | path join datasets LiF ($started.mcp?.file? | default (mcp-table-name $grid))
     }
