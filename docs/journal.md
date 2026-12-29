@@ -918,3 +918,11 @@ Goal: compare the four representations of the short-range vertex in accuracy, co
 - Refreshed the compression report. At 120³ the fitted MCP 32 energy and Z comparison uses m = 10. The timing and imaginary-time series use m = 8. The report includes the m = 12 and 20 checks.
 - Raw MCP in the Wannier-space norm: the fit is sent back to the lattice-vector tensor by an inverse Fourier transform on the 8³ torus. Squared relative error 9.4e-4 for R = 64 (start 0) and 8.2e-3 for R = 16 (start 1). The Wannier tensor has entries with Wigner-Seitz degeneracy 0, which never enter the interpolation; they hold 7.0e-4 of its squared norm and MCP does not fit them. On the entries that are used R = 64 has 2.5e-4. In this norm slice-wise SVD 20 (8.0e-3), Tucker 75 (8.1e-3) and MCP 16 (8.2e-3) have the same error.
 - `systematics.compare-grid.n100-raw-mcp-r64` submitted (job 18356).
+
+**LiF slice-wise SVD and MCP checks (2026-12-29).**
+
+- On the 12³ grid, slice-wise SVD 49 and Tucker 200 differ from the full reference by −2.513 ± 0.041 and +0.441 ± 0.031 meV. The +0.090 ± 0.089 meV for Tucker 200 is on 120³. Both 12³ calculations use the lookup sampler.
+- The release test full_slice_svd_matches_direct_on_n12 checks the single-precision table with up to 512 components per slice against the direct Wannier sum. Relative error over six momentum pairs and six branches: 1.437e−7. This checks interpolation, not energy convergence. Prepared tables.compare.n12-slice300 and systematics.compare-slices.n12-slice300 with the rank-49 sampling settings and a fresh seed.
+- The mcp_raw.py self-check passed the explicit loss and gradient comparison, synthetic interpolation check and 8³ LiF contraction check (relative error 6.4e−8). Figure 10 uses the initial 23 fits, excluding the separate extended optimizations.
+- Raw MCP 64 at 100³: -371.50 ± 0.06 meV, bias +1.03 ± 0.09 (20³ +0.77, 120³ +1.09), Z 0.0460.
+- Raw MCP fits continued from 1500 to 10 000 iterations (`fits.raw-mcp.longer-*`, option `--longer`). R = 16: squared error on 8³ 0.66 → 0.47 %, but the contracted vertex on 12³ got worse, 0.119 → 0.527 (terms up to 128 times larger than the vertex, which cancel). R = 32, start 3: 0.15 → 0.031 %, on 12³ 0.059 → 0.031. R = 32, start 1 is a local minimum. Energies and R = 64 are running.
