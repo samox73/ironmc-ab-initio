@@ -1,0 +1,28 @@
+{
+  "code": "dbc30c5d3+ironmc-726ab3818",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-raw/n12-r32-seed3-long/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.1738429409175991,
+      "stderr": 0.000029726667949430978
+    },
+    "mean_order": {
+      "mean": 50.47960212232937,
+      "stderr": 0.027593544299347367
+    },
+    "sign": {
+      "mean": 0.9519937534489306,
+      "stderr": 0.0002623417669609557
+    },
+    "steps_done": 51200000016,
+    "z": {
+      "mean": 0.5548167033589725,
+      "stderr": 0.0005627387036915458
+    }
+  },
+  "steps_done": 51200000016,
+  "steps_per_sec": 20675710.198845964,
+  "wall_secs": 2476.335735198
+}

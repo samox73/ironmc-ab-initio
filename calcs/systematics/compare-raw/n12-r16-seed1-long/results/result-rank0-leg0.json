@@ -1,0 +1,28 @@
+{
+  "code": "b79fde618+ironmc-726ab3818",
+  "complete": true,
+  "leg": 0,
+  "out_dir": "/data/recker/rmc/ironmc-ab-initio/calcs/systematics/compare-raw/n12-r16-seed1-long/results",
+  "report": {
+    "e0_thermo": {
+      "mean": -0.1936391640598363,
+      "stderr": 0.00003732289795626489
+    },
+    "mean_order": {
+      "mean": 68.52203507336864,
+      "stderr": 1.6169036207871426
+    },
+    "sign": {
+      "mean": 0.5589515483085055,
+      "stderr": 0.005637129134451743
+    },
+    "steps_done": 51200000016,
+    "z": {
+      "mean": 0.49933597514249156,
+      "stderr": 0.0007674656534366516
+    }
+  },
+  "steps_done": 51200000016,
+  "steps_per_sec": 7329988.6720496295,
+  "wall_secs": 6985.003975686
+}
