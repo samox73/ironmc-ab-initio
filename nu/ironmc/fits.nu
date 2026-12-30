@@ -111,6 +111,8 @@ export def raw-mcp [
     --iters: int = 1500            # L-BFGS iterations; at 400 the error of rank 32 still falls
     --longer                       # continue the finished fits of calcs/fits/raw-mcp for --iters more
                                    # iterations; the results are named raw-<name>-long
+    --penalty: string              # λ, e.g. 1e-6: adds λ·Σ|term|²/|g|² to the loss, against large terms
+                                   # that cancel; the results are named raw-<name>-p<λ>
 ] {
     let python = ($python | default ($env.DATA? | default "" | path join fit-env bin python))
     if not ($python | path exists) { error make {msg: $"no Python environment at ($python)"} }
@@ -129,9 +131,10 @@ export def raw-mcp [
             {START: $old.0}
         } else { {} }
         let f = if $longer { $f | update name $"($f.name)-long" } else { $f }
+        let f = if $penalty != null { $f | update name $"($f.name)-p($penalty)" } else { $f }
         let npz = ($out | path join $"raw-($f.name).npz")
         let log = ($out | path join $"raw-($f.name).log")
-        with-env {SEED: ($f.seed | into string), ITERS: ($iters | into string), MALLOC_MMAP_THRESHOLD_: "4294967296", MALLOC_TRIM_THRESHOLD_: "17179869184", ...$start} {
+        with-env {SEED: ($f.seed | into string), ITERS: ($iters | into string), PENALTY: ($penalty | default "0"), MALLOC_MMAP_THRESHOLD_: "4294967296", MALLOC_TRIM_THRESHOLD_: "17179869184", ...$start} {
             if not ($npz | path exists) {
                 ^$python notebooks/mcp_raw.py fit $data $"($npz).tmp.npz" $f.rank out+err>> $log
                 mv $"($npz).tmp.npz" $npz

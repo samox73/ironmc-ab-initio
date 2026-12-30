@@ -36,7 +36,9 @@ is the self-test; with a dataset it also compares the tensor built here with the
 dumped vertex on 8³.
 
 Environment: ITERS (L-BFGS iterations, default 400), SEED (default 0), START (a
-<fit.npz> of `fit` to continue instead of random factors). Same
+<fit.npz> of `fit` to continue instead of random factors), PENALTY (λ of the
+extra loss λ·Σ_γ |term γ|² / |g|², default 0; it keeps terms from growing and
+cancelling each other, which breaks the interpolation). Same
 throwaway Python environment as `mcp_fit.py`.
 """
 
@@ -176,16 +178,21 @@ def rhs(a, c, g, kp):
     return torch.from_numpy(out).transpose(1, 2).contiguous()
 
 
-def loss_and_grad(a, c, g, kp, n, norm_q):
+def penalised(gm, penalty):
+    """Normal matrix of the loss plus penalty·Σ_γ |term γ|², summed like the loss."""
+    return gm + penalty * torch.diag_embed(gm.diagonal(dim1=-2, dim2=-1))
+
+
+def loss_and_grad(a, c, g, kp, n, norm_q, penalty=0.0):
     """Loss with B, B̃ projected out; sets a.grad and c.grad (envelope theorem)."""
     total = norm_q[1:].sum()
     with torch.no_grad():
-        gm, r = gram(a, c, n), rhs(a, c, g, kp)
+        gm, r = penalised(gram(a, c, n), penalty), rhs(a, c, g, kp)
         d = solve(gm, r)
         loss = residual(gm, r, d, norm_q)[1:].sum() / total
         d[0] = 0  # q = 0 is not in the loss
     a.grad = c.grad = None
-    (torch.einsum("qgn,qgh,qhn->", d.conj(), gram(a, c, n), d).real / total).backward()
+    (torch.einsum("qgn,qgh,qhn->", d.conj(), penalised(gram(a, c, n), penalty), d).real / total).backward()
     ga, gc = (np.zeros((torch.get_num_threads(), *a.shape), dtype=np.complex128) for _ in range(2))
     _rhs_grad(a.detach().numpy(), c.detach().numpy(), g.numpy(),
               d.transpose(1, 2).contiguous().numpy(), kp.numpy(), ga, gc)
@@ -194,7 +201,7 @@ def loss_and_grad(a, c, g, kp, n, norm_q):
     return loss
 
 
-def fit(n, g, rank, seed, iters, start=None):
+def fit(n, g, rank, seed, iters, start=None, penalty=0.0):
     """A, C as [k, orbital, γ]; g is [q, k, n, m, ν]. `start`: a finished fit to continue."""
     kp, norm_q = kplus_index(n), (g.abs() ** 2).sum(dim=(1, 2, 3, 4))
     gen = torch.Generator().manual_seed(seed)
@@ -207,7 +214,7 @@ def fit(n, g, rank, seed, iters, start=None):
 
     def closure():
         nonlocal calls
-        loss = loss_and_grad(a, c, g, kp, n, norm_q)
+        loss = loss_and_grad(a, c, g, kp, n, norm_q, penalty)
         calls += 1
         if calls % 25 == 0:
             print(f"  evaluation {calls}: squared error {loss.item():.4e}, "
@@ -223,7 +230,7 @@ def fit(n, g, rank, seed, iters, start=None):
         done += opt.state[a]["n_iter"]
         # Only a continued fit starts L-BFGS again when it stops early, until
         # that gains less than 1e-4 of the error.
-        loss = loss_and_grad(a, c, g, kp, n, norm_q).item() if start else 0.0
+        loss = loss_and_grad(a, c, g, kp, n, norm_q, penalty).item() if start else 0.0
         if start:
             print(f"  L-BFGS stopped after {done} iterations: squared error {loss:.4e}", flush=True)
         if not start or done >= iters or loss > last * (1 - 1e-4):
@@ -346,6 +353,19 @@ def check(dataset=None):
     assert torch.allclose(a.grad, expected[0], atol=1e-9)
     assert torch.allclose(c.grad, expected[1], atol=1e-9)
 
+    a.grad = c.grad = None
+    x = design(a, c)
+    size = (x.abs() ** 2).sum(dim=1)  # [q, term]
+    d = torch.linalg.solve(x.mH @ x + 0.1 * torch.diag_embed(size.to(x.dtype)), x.mH @ flat)
+    d = d.detach()  # the derivative with respect to d vanishes
+    reference = ((((x @ d - flat).abs() ** 2)[1:].sum()
+                  + 0.1 * (size[:, :, None] * d.abs() ** 2)[1:].sum()) / norm_q[1:].sum())
+    reference.backward()
+    expected = a.grad.clone(), c.grad.clone()
+    assert torch.allclose(loss_and_grad(a, c, g, kp, n, norm_q, 0.1), reference.detach())
+    assert torch.allclose(a.grad, expected[0], atol=1e-9)
+    assert torch.allclose(c.grad, expected[1], atol=1e-9)
+
     # A tensor of the model's form with factors of short range: fitted B exact on
     # the coarse grid, and all factors exact on a finer one, whatever their phase.
     r = np.array([[0, 0, 0], [1, 0, 0], [0, -1, 1]])
@@ -390,17 +410,23 @@ def main():
     elif mode == "fit":
         dataset, out, rank = args[0], args[1], int(args[2])
         seed, iters = int(os.environ.get("SEED", 0)), int(os.environ.get("ITERS", 400))
+        penalty = float(os.environ.get("PENALTY", 0))
         n = COARSE
         _, u, e = dumps(dataset, n)
         cart = tensor_on_grid(dataset, n)
         g = to_branches(cart, e)
         share = rank * (2 * NBND + NMODES) * n**3 / g.numel()
-        print(f"raw MCP, grid {n}, rank {rank}, seed {seed}, data fraction {share:.2%}", flush=True)
-        a, c = fit(n, g, rank, seed, iters, os.environ.get("START"))
+        print(f"raw MCP, grid {n}, rank {rank}, seed {seed}, data fraction {share:.2%}, "
+              f"penalty {penalty:g}", flush=True)
+        a, c = fit(n, g, rank, seed, iters, os.environ.get("START"), penalty)
         kp, norm_q = kplus_index(n), (g.abs() ** 2).sum(dim=(1, 2, 3, 4))
         gm, r = gram(a, c, n), rhs(a, c, g, kp)
-        error = relative_error(residual(gm, r, solve(gm, r), norm_q), norm_q)
-        d = solve(gm, rhs(a, c, cart, kp))
+        full = penalised(gm, penalty)
+        db = solve(full, r)
+        error = relative_error(residual(gm, r, db, norm_q), norm_q)
+        size = (gm.diagonal(dim1=1, dim2=2).real * (db.abs() ** 2).sum(2))[1:].sum(0)
+        print(f"largest term over the vertex: {(size.max() / norm_q[1:].sum()).sqrt().item():.2f}")
+        d = solve(full, rhs(a, c, cart, kp))
         np.savez(out, a=a.numpy(), c=c.numpy(), d=d.numpy())
         print(f"squared error {error:.4e} of the tensor (all orbitals) on the fit grid {n}")
     elif mode == "apply":
