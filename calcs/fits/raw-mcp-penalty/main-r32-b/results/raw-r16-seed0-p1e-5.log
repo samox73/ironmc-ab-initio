@@ -3,3 +3,39 @@ raw MCP, grid 8, rank 16, seed 0, data fraction 0.46%, penalty 1e-05
   evaluation 50: squared error 6.0557e-02, 24 s
   evaluation 75: squared error 4.3853e-02, 34 s
   evaluation 100: squared error 3.4195e-02, 43 s
+  evaluation 125: squared error 2.5780e-02, 54 s
+  evaluation 150: squared error 2.3648e-02, 64 s
+  evaluation 175: squared error 2.2352e-02, 74 s
+  evaluation 200: squared error 2.0384e-02, 84 s
+  evaluation 225: squared error 1.8583e-02, 94 s
+  evaluation 250: squared error 1.7214e-02, 104 s
+  evaluation 275: squared error 1.6484e-02, 114 s
+  evaluation 300: squared error 1.6112e-02, 125 s
+  evaluation 325: squared error 1.5784e-02, 135 s
+  evaluation 350: squared error 1.5403e-02, 145 s
+  evaluation 375: squared error 1.4985e-02, 155 s
+  evaluation 400: squared error 1.4607e-02, 164 s
+  evaluation 425: squared error 1.4364e-02, 174 s
+  evaluation 450: squared error 1.4123e-02, 185 s
+  evaluation 475: squared error 1.3845e-02, 199 s
+  evaluation 500: squared error 1.3429e-02, 211 s
+  evaluation 525: squared error 1.2760e-02, 222 s
+  evaluation 550: squared error 1.2040e-02, 233 s
+  evaluation 575: squared error 1.1539e-02, 244 s
+  evaluation 600: squared error 1.1383e-02, 255 s
+  evaluation 625: squared error 1.1268e-02, 267 s
+  evaluation 650: squared error 1.1131e-02, 278 s
+  evaluation 675: squared error 1.0884e-02, 289 s
+  evaluation 700: squared error 1.0242e-02, 300 s
+  evaluation 725: squared error 9.5641e-03, 312 s
+  evaluation 750: squared error 9.1206e-03, 323 s
+  evaluation 775: squared error 8.7101e-03, 334 s
+  evaluation 800: squared error 8.2515e-03, 346 s
+  evaluation 825: squared error 7.8491e-03, 357 s
+  evaluation 850: squared error 7.5186e-03, 368 s
+  evaluation 875: squared error 7.2933e-03, 380 s
+  evaluation 900: squared error 7.1085e-03, 392 s
+  evaluation 925: squared error 6.9377e-03, 403 s
+  evaluation 950: squared error 6.8064e-03, 414 s
+  evaluation 975: squared error 6.6726e-03, 426 s
+  evaluation 1000: squared error 6.5338e-03, 437 s
