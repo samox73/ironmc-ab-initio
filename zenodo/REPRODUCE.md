@@ -29,13 +29,22 @@ The last command prints the ground-state energy of every compressed vertex again
 
 This needs the Wannier-space electron-phonon tensor `datasets/LiF/out/LiF.epmatwp` (687 MB, SHA-256 `11c87ba9a2bcd825bc48fa9fb70171e1adbc1ff80f7de22b940889e37f0ade8a`), which is not in the source archive.
 
+Small check, about three minutes on 12 cores:
+
 ```nu
 use nu/ironmc
-ironmc tables build 12 --slices 20 --out datasets/LiF/table-n12-slice20-f32.rmcvtab   # minutes
-ironmc cpu run 12 --svd --lookup --table datasets/LiF/table-n12-slice20-f32.rmcvtab --config calcs/systematics/compare-slices/n12-slice20/config.yaml --out-dir runs/n12-slice20
+ironmc tables build 8 --slices 20 --out datasets/LiF/table-n8-slice20-f32.rmcvtab
+ironmc cpu run 8 --svd --lookup --table datasets/LiF/table-n8-slice20-f32.rmcvtab --config zenodo/small.yaml --out-dir runs/n8-slice20
 ```
 
-Expected: `e0_thermo` -0.17584 ± 0.00003 eV for the full number of steps (about 40 minutes on 24 cores). With fewer `max_steps` the error grows as the inverse square root of the steps; the result must agree within three combined standard errors. With the same seed, number of chains and code the trajectory is the same.
+Expected: `e0_thermo` -0.12322 ± 0.00018 eV. The uncompressed vertex gives -0.12300 ± 0.00001 eV on this grid (`calcs/systematics/compare-raw/n8-full*`). With the same seed, number of chains and code the trajectory is the same; otherwise the result must agree within three combined standard errors.
+
+A stored calculation, about 40 minutes on 24 cores, expected -0.17584 ± 0.00003 eV:
+
+```nu
+ironmc tables build 12 --slices 20 --out datasets/LiF/table-n12-slice20-f32.rmcvtab
+ironmc cpu run 12 --svd --lookup --table datasets/LiF/table-n12-slice20-f32.rmcvtab --config calcs/systematics/compare-slices/n12-slice20/config.yaml --out-dir runs/n12-slice20
+```
 
 Every directory below `calcs/` has the command in `calc.yaml` (`run`) and the configuration in `config.yaml`.
 
