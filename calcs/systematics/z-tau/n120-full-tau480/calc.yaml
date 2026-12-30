@@ -1,0 +1,13 @@
+title: 120³ full tensor at fixed tau 480
+status: open
+question: How do Z and the polaron energy change relative to the full-tensor tau 240 reference at the same step count?
+run: ironmc cpu run 120 --svd --tucker datasets/LiF/tucker/LiF-tucker-e512-p512.rmctuck
+slurm:
+  partition: replica-xeon
+  time: 24:00:00
+blocked_by: []
+derived_from: systematics.compare-grid.n120-full
+opened_at: 2026-12-30T11:52:51+01:00
+closed_at: null
+outcome: null
+notes: []
