@@ -1,0 +1,15 @@
+# Small check of zenodo/REPRODUCE.md: 8³ grid, about a minute on 12 cores.
+mu: 0.0
+p_ext: [0.0, 0.0, 0.0]
+max_tau: 240.0
+num_bins: 80
+min_order: 0
+max_order: 256
+tau_fit: 120.0
+seed: 1
+chains: 12
+max_steps: 20000000
+warmup_steps: 400000
+steps_per_cycle: 10
+n_batches: 20
+fixed_tau: true

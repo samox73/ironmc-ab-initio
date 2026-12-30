@@ -9,13 +9,12 @@ compressed and handed to ironmc.
 ## Structure & pseudopotentials
 
 - LiF, rocksalt (Fm-3m), `ibrav = 2` (primitive FCC), 2 atoms/cell: Li (0,0,0), F (½,½,½).
-- `celldm(1) = 7.6912 bohr` (~4.07 Å, PBE starting guess) — **refine with `relax.in` first**.
-- Pseudos: SSSP **efficiency** PBE v2 (GBRV ultrasoft, consistent family for both elements)
-  from `/home/samox/studies/phd/datasets/sssp/mix-sssp-pbe-eff-lib-v2/library/`:
-  `Li.us.pbe.z_3.uspp.gbrv.v1.4.upf`, `F.us.pbe.z_7.uspp.gbrv.v1.4.upf`.
-- Cutoffs: SSSP-eff minimums are Li 35/140, F 45/158 Ry. Used **50/400 Ry** (dual 8) for
-  phonon safety on ionic LiF. Precision library (F 75/600) is the accuracy upgrade if
-  phonons look off.
+- `celldm(1) = 7.6742 bohr`, from the PBE relaxation (`relax.in`).
+- Pseudopotentials: PseudoDojo, PBE, scalar-relativistic, norm-conserving (standard set), as `Li.upf` and `F.upf`. Ultrasoft ones give a NaN tensor in EPW, see `EPH-NAN-DIAGNOSIS.md`.
+- Cutoffs: 96 Ry (wavefunctions), 384 Ry (density).
+- Γ-centred 8 × 8 × 8 meshes for electrons and phonons; four Wannier functions for the conduction bands (`epw.in`).
+
+The input files are what was run; if this text differs from them, they are right.
 
 ## Run order
 
@@ -27,13 +26,13 @@ pw.x -in relax.in > relax.out
 # 1. SCF
 pw.x -in scf.in > scf.out
 
-# 2. Phonons + dvscf on the 6x6x6 q-grid (also dielectric tensor + Born charges)
+# 2. Phonons + dvscf on the 8x8x8 q-grid (also dielectric tensor + Born charges)
 ph.x -in ph.in > ph.out
 
 # 3. Gather ph.x output into ./save for EPW (EPW ships bin/pp.py; answer prefix = LiF)
 python3 $EPW_DIR/bin/pp.py
 
-# 4. NSCF on the full uniform 6x6x6 k-grid (nosym keeps all 216 points)
+# 4. NSCF on the full uniform 8x8x8 k-grid (512 points)
 pw.x -in nscf.in > nscf.out
 
 # 5. EPW: Wannierize + write the coarse tensors

@@ -1,0 +1,13 @@
+title: '20³: raw MCP, rank 64, fit with penalty'
+status: open
+question: "The fit of rank 64 with the smallest error on 12³ among those with penalty 1e-5; 9.6e10 steps."
+run: ironmc cpu run 20 --mcp datasets/LiF/mcp-fits/raw-r64-seed1-p1e-5.rmcraw --lookup
+slurm:
+  partition: replica-xeon
+  time: 48:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-30T14:00:00+01:00
+closed_at: null
+outcome: null
+notes: []
