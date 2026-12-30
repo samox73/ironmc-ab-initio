@@ -16,9 +16,17 @@ fn main() {
             .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
     };
     let here = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    // A source archive (zenodo/build.nu) has no history but a file COMMIT.
+    let archived = |dir: &Path| {
+        let commit = std::fs::read_to_string(dir.join("COMMIT")).ok()?;
+        Some(commit.trim().chars().take(9).collect::<String>())
+    };
     let git = |args: &[&str]| git_in(&here, args);
-    let hash = git(&["rev-parse", "--short=9", "HEAD"]).unwrap_or_else(|| "unknown".to_string());
-    let dirty = git(&["status", "--porcelain"]).map(|s| !s.is_empty()).unwrap_or(false);
+    let hash = archived(&here)
+        .or_else(|| git(&["rev-parse", "--short=9", "HEAD"]))
+        .unwrap_or_else(|| "unknown".to_string());
+    let dirty = archived(&here).is_none()
+        && git(&["status", "--porcelain"]).is_some_and(|s| !s.is_empty());
     let own = if dirty { format!("{hash}-dirty") } else { hash };
 
     // The framework is a path dependency on the sibling ../ironmc checkout
@@ -26,7 +34,8 @@ fn main() {
     // means tracked changes under what the build reads (crates/ + Cargo.*);
     // untracked scratch in that repo does not count.
     let framework = here.join("../ironmc");
-    let fw_hash = git_in(&framework, &["rev-parse", "--short=9", "HEAD"])
+    let fw_hash = archived(&framework)
+        .or_else(|| git_in(&framework, &["rev-parse", "--short=9", "HEAD"]))
         .unwrap_or_else(|| "unknown".to_string());
     let fw_dirty = git_in(
         &framework,
