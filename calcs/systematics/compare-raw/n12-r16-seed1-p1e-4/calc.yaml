@@ -1,12 +1,12 @@
-title: '12³: raw MCP, r64-seed1-p1e-6'
+title: '12³: raw MCP, r16-seed1-p1e-4'
 status: open
 question: Bias of E₀ of MCP fitted to the uncompressed tensor on 8³, against the uncompressed vertex on this grid; 5.12e10 steps.
-run: ironmc cpu run 12 --lookup --table datasets/LiF/mcp-accuracy-n12-full-f32.rmcvtab --mcp datasets/LiF/mcp-fits/raw-r64-seed1-p1e-6.rmcraw
+run: ironmc cpu run 12 --lookup --table datasets/LiF/mcp-accuracy-n12-full-f32.rmcvtab --mcp datasets/LiF/mcp-fits/raw-r16-seed1-p1e-4.rmcraw
 slurm:
   partition: replica-epyc
   time: 04:00:00
 blocked_by:
-- fits.raw-mcp-penalty.main-r64-b
+- fits.raw-mcp-penalty.scan-1e-4
 derived_from: null
 opened_at: 2026-12-30T12:10:00+01:00
 closed_at: null

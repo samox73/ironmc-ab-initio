@@ -1,0 +1,26 @@
+raw MCP, grid 8, rank 16, seed 1, data fraction 0.46%, penalty 1e-07
+  evaluation 25: squared error 1.9221e-01, 15 s
+  evaluation 50: squared error 6.1178e-02, 25 s
+  evaluation 75: squared error 4.2534e-02, 35 s
+  evaluation 100: squared error 3.2880e-02, 45 s
+  evaluation 125: squared error 2.7095e-02, 54 s
+  evaluation 150: squared error 2.3352e-02, 64 s
+  evaluation 175: squared error 2.0114e-02, 74 s
+  evaluation 200: squared error 1.7635e-02, 84 s
+  evaluation 225: squared error 1.6189e-02, 94 s
+  evaluation 250: squared error 1.5179e-02, 104 s
+  evaluation 275: squared error 1.4238e-02, 115 s
+  evaluation 300: squared error 1.3339e-02, 125 s
+  evaluation 325: squared error 1.2481e-02, 135 s
+  evaluation 350: squared error 1.1727e-02, 145 s
+  evaluation 375: squared error 1.0934e-02, 155 s
+  evaluation 400: squared error 1.0211e-02, 165 s
+  evaluation 425: squared error 9.6307e-03, 175 s
+  evaluation 450: squared error 9.1484e-03, 185 s
+  evaluation 475: squared error 8.7162e-03, 195 s
+  evaluation 500: squared error 8.3174e-03, 205 s
+  evaluation 525: squared error 7.9012e-03, 215 s
+  evaluation 550: squared error 7.5058e-03, 225 s
+  evaluation 575: squared error 7.0688e-03, 235 s
+  evaluation 600: squared error 6.6747e-03, 245 s
+  evaluation 625: squared error 6.3460e-03, 255 s

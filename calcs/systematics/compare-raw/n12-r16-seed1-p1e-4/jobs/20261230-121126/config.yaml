@@ -8,7 +8,7 @@ num_bins: 80
 min_order: 0
 max_order: 256
 tau_fit: 120.0
-seed: 722
+seed: 736
 chains: 24
 max_steps: 2133333334
 warmup_steps: 400000

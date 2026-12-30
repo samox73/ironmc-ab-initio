@@ -1,0 +1,11 @@
+{
+  "job_id": "18378",
+  "submitted_at": "2026-12-30T11:57:41+01:00",
+  "commit": "ed9b895",
+  "dirty": false,
+  "config": null,
+  "config_sha256": null,
+  "body": "ironmc fits raw-mcp --only [r16-seed1 r32-seed3] --penalty \"1e-8\"",
+  "points": null,
+  "after": null
+}
