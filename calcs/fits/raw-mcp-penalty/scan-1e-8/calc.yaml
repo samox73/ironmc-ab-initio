@@ -1,0 +1,13 @@
+title: 'Raw MCP fits with a penalty on large terms, scan: 1e-8'
+status: open
+question: "Which penalty gives the smallest error of the contracted vertex on 12³ (not part of the loss)? Ranks 16 and 32, 1500 iterations."
+run: ironmc fits raw-mcp --only [r16-seed1 r32-seed3] --penalty "1e-8"
+slurm:
+  partition: replica-epyc
+  time: 12:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-30T12:20:00+01:00
+closed_at: null
+outcome: null
+notes: []
