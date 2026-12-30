@@ -29,3 +29,4 @@ raw MCP, grid 8, rank 32, seed 4, data fraction 0.91%, penalty 1e-05
   evaluation 700: squared error 1.1913e-03, 753 s
   evaluation 725: squared error 1.1278e-03, 779 s
   evaluation 750: squared error 1.0711e-03, 807 s
+  evaluation 775: squared error 1.0214e-03, 834 s
