@@ -1,0 +1,13 @@
+title: 'Raw MCP fits with penalty 1e-5: r64-seed1'
+status: open
+question: "Raw MCP without large terms that cancel. Rule fixed before the fits: per rank the fit with the smallest error of the contracted vertex on 12³ (not in the loss) represents the form, whatever its energy."
+run: ironmc fits raw-mcp --only [r64-seed1] --penalty "1e-5" --iters 3000
+slurm:
+  partition: replica-xeon
+  time: 12:00:00
+blocked_by: []
+derived_from: null
+opened_at: 2026-12-30T12:05:00+01:00
+closed_at: null
+outcome: null
+notes: []
